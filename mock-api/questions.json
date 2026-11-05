@@ -1,0 +1,19 @@
+[
+  {"category": "general-knowledge", "difficulty": "easy", "question": "What is the capital city of Nigeria?", "correct": "Abuja", "incorrect": ["Lagos", "Kano", "Ibadan"]},
+  {"category": "general-knowledge", "difficulty": "easy", "question": "Which is the largest planet in our solar system?", "correct": "Jupiter", "incorrect": ["Saturn", "Neptune", "Earth"]},
+  {"category": "general-knowledge", "difficulty": "easy", "question": "What is the chemical symbol for gold?", "correct": "Au", "incorrect": ["Ag", "Gd", "Go"]},
+  {"category": "general-knowledge", "difficulty": "easy", "question": "How many continents are there on Earth?", "correct": "7", "incorrect": ["5", "6", "8"]},
+  {"category": "general-knowledge", "difficulty": "medium", "question": "Who painted the Mona Lisa?", "correct": "Leonardo da Vinci", "incorrect": ["Michelangelo", "Raphael", "Vincent van Gogh"]},
+
+  {"category": "crypto", "difficulty": "easy", "question": "What is the name used by the creator of Bitcoin?", "correct": "Satoshi Nakamoto", "incorrect": ["Vitalik Buterin", "Charlie Lee", "Hal Finney"]},
+  {"category": "crypto", "difficulty": "easy", "question": "What is the maximum number of bitcoins that will ever exist?", "correct": "21 million", "incorrect": ["10 million", "100 million", "There is no limit"]},
+  {"category": "crypto", "difficulty": "easy", "question": "What is the very first block of a blockchain called?", "correct": "Genesis block", "incorrect": ["Alpha block", "Root block", "Origin block"]},
+  {"category": "crypto", "difficulty": "medium", "question": "Which blockchain popularised smart contracts?", "correct": "Ethereum", "incorrect": ["Litecoin", "Dogecoin", "Monero"]},
+  {"category": "crypto", "difficulty": "medium", "question": "In crypto slang, where does the term \"HODL\" come from?", "correct": "A misspelling of \"hold\"", "incorrect": ["The name of an early exchange", "A type of mining hardware", "A Bitcoin wallet brand"]},
+
+  {"category": "football", "difficulty": "easy", "question": "How many players does each team have on the pitch during a match?", "correct": "11", "incorrect": ["9", "10", "12"]},
+  {"category": "football", "difficulty": "easy", "question": "Which country won the 2022 FIFA World Cup?", "correct": "Argentina", "incorrect": ["France", "Brazil", "Croatia"]},
+  {"category": "football", "difficulty": "easy", "question": "Which country has won the most men's FIFA World Cups?", "correct": "Brazil", "incorrect": ["Germany", "Italy", "Argentina"]},
+  {"category": "football", "difficulty": "medium", "question": "Which African nation reached the semi-finals of the 2022 World Cup?", "correct": "Morocco", "incorrect": ["Senegal", "Ghana", "Cameroon"]},
+  {"category": "football", "difficulty": "easy", "question": "Which English club is nicknamed the \"Red Devils\"?", "correct": "Manchester United", "incorrect": ["Liverpool", "Arsenal", "Nottingham Forest"]}
+]
