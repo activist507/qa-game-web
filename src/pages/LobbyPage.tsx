@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bitcoin, Globe, Goal, LogOut, Lock, Play, Swords, Trophy } from 'lucide-react';
+import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Lock, Play, Swords, Trophy } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, levelProgress, rankFor } from '../config';
-import { ApiError, api } from '../lib/api';
-import type { Category } from '../lib/types';
+import { ApiError } from '../lib/api';
 import { useAuth } from '../store/auth';
+import { useCategories } from '../store/categories';
+import { useDuel } from '../store/duel';
 import { useGame } from '../store/game';
 
 const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal } as const;
@@ -20,23 +21,31 @@ export default function LobbyPage() {
   const logout = useAuth((s) => s.logout);
   const { start, resume } = useGame.getState();
   const session = useGame((s) => s.session);
+  const duel = useDuel((s) => s.duel);
 
-  const [categories, setCategories] = useState<Category[] | null>(null);
+  const categories = useCategories((s) => s.categories);
+  const categoriesFailed = useCategories((s) => s.failed);
   const [startingSlug, setStartingSlug] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    refresh();
-    api
-      .categories()
-      .then((r) => setCategories(r.data))
-      .catch(() => setError("Couldn't load categories. Refresh to try again."));
-    resume().then((s) => {
-      if (s?.status === 'finished') nav('/results'); // time ran out while the player was away
-    });
+    // Categories first: they are what the player came for. The rest waits its turn, so a
+    // single-threaded dev server is never busy with side requests while the grid loads.
+    useCategories
+      .getState()
+      .load()
+      .finally(() => {
+        refresh();
+        useDuel.getState().reset();
+        useDuel.getState().poll();
+        resume().then((s) => {
+          if (s?.status === 'finished') nav('/results'); // time ran out while the player was away
+        });
+      });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resumable = session?.status === 'active' ? session : null;
+  const duelOn = duel && duel.status !== 'finished' ? duel : null;
   const rank = rankFor(user.level);
   const progress = levelProgress(user.xp, user.level);
 
@@ -58,10 +67,18 @@ export default function LobbyPage() {
       <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-5 sm:px-6">
         <header className="flex items-center justify-between gap-4">
           <Wordmark />
-          <button onClick={logout} className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Sign out">
-            <LogOut size={16} aria-hidden="true" />
-            <span className="hidden sm:inline">Sign out</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {user.is_admin && (
+              <Link to="/admin" className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Review questions">
+                <ClipboardCheck size={16} aria-hidden="true" />
+                <span className="hidden sm:inline">Review questions</span>
+              </Link>
+            )}
+            <button onClick={logout} className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Sign out">
+              <LogOut size={16} aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
         </header>
 
         {/* Player */}
@@ -109,9 +126,27 @@ export default function LobbyPage() {
           </section>
         )}
 
+        {duelOn && (
+          <section className="mt-5 flex flex-col gap-3 rounded-2xl border border-violet/40 bg-violet/10 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Duel in progress">
+            <p>
+              <span className="font-semibold">Duel in progress</span>
+              <span className="text-mute"> against {duelOn.opponent.username}</span>
+            </p>
+            <button onClick={() => nav('/duel')} className="btn btn-primary min-h-11">
+              <Swords size={16} aria-hidden="true" /> Return to duel
+            </button>
+          </section>
+        )}
+
         {/* Solo */}
         <h1 className="mt-10 text-2xl font-bold tracking-tight">Play solo</h1>
         <p className="mb-4 mt-1 text-mute">Beat the clock on your own. Pick a category to start a 60-second round.</p>
+
+        {categoriesFailed && !error && (
+          <p role="alert" className="mb-4 rounded-lg border border-hot/40 bg-hot/10 px-3 py-2 text-sm text-hot">
+            Couldn't load categories. Refresh to try again.
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="mb-4 rounded-lg border border-hot/40 bg-hot/10 px-3 py-2 text-sm text-hot">
@@ -140,7 +175,7 @@ export default function LobbyPage() {
                   <button
                     key={c.id}
                     onClick={() => play(c.slug)}
-                    disabled={empty || startingSlug !== null || !!resumable}
+                    disabled={empty || startingSlug !== null || !!resumable || !!duelOn}
                     className="glass group relative flex min-h-44 flex-col items-start p-5 text-left transition-all enabled:hover:-translate-y-0.5 disabled:opacity-60"
                     style={{ ['--c' as string]: style.color }}
                   >
@@ -158,24 +193,33 @@ export default function LobbyPage() {
               })}
         </div>
 
-        {/* Multiplayer, not built yet */}
+        {/* Multiplayer */}
         <h2 className="mb-3 mt-10 text-lg font-semibold text-ink/80">Play against others</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          {[
-            { icon: Swords, name: '1v1 duels', text: 'Challenge another player head to head.' },
-            { icon: Trophy, name: 'Tournaments', text: 'Daily, weekly and monthly leaderboards.' },
-          ].map(({ icon: Icon, name, text }) => (
-            <div key={name} className="flex items-center gap-4 rounded-2xl border border-dashed border-white/12 p-4 text-mute">
-              <Icon size={20} aria-hidden="true" />
-              <div className="flex-1">
-                <p className="font-medium text-ink/80">{name}</p>
-                <p className="text-sm">{text}</p>
-              </div>
-              <span className="flex items-center gap-1.5 text-sm">
-                <Lock size={14} aria-hidden="true" /> Coming soon
-              </span>
+          <Link to="/duel" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
+            <span className="grid size-11 place-items-center rounded-xl bg-violet/20 text-violet">
+              <Swords size={22} aria-hidden="true" />
+            </span>
+            <div className="flex-1">
+              <p className="font-semibold">1v1 duels</p>
+              <p className="text-sm text-mute">Same questions, separate clocks.</p>
             </div>
-          ))}
+            <span className="text-right">
+              <span className="block font-mono text-lg font-semibold tabular-nums">{(user.duel_rating ?? 1000).toLocaleString()}</span>
+              <span className="block text-xs text-mute">rating</span>
+            </span>
+          </Link>
+
+          <div className="flex items-center gap-4 rounded-2xl border border-dashed border-white/12 p-4 text-mute">
+            <Trophy size={20} aria-hidden="true" />
+            <div className="flex-1">
+              <p className="font-medium text-ink/80">Tournaments</p>
+              <p className="text-sm">Daily, weekly and monthly leaderboards.</p>
+            </div>
+            <span className="flex items-center gap-1.5 text-sm">
+              <Lock size={14} aria-hidden="true" /> Coming soon
+            </span>
+          </div>
         </div>
       </div>
     </>

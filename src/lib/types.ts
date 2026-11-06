@@ -6,6 +6,11 @@ export interface User {
   xp: number;
   level: number;
   points: number;
+  is_admin?: boolean;
+  duel_rating?: number;
+  duels_won?: number;
+  duels_lost?: number;
+  duels_drawn?: number;
 }
 
 export interface Category {
@@ -57,4 +62,84 @@ export interface AnswerResult {
   multiplier: number;
   sudden_death: boolean;
   time_delta_ms: number;
+}
+
+// ---- Duels ----
+
+export interface DuelOpponent {
+  username: string;
+  level: number;
+  rating: number;
+  score: number;
+  streak: number;
+  correct_count: number;
+  wrong_count: number;
+  finished: boolean;
+  time_remaining_ms: number;
+}
+
+export interface DuelResult {
+  outcome: 'win' | 'loss' | 'draw';
+  my_score: number;
+  opponent_score: number;
+  rating_before: number;
+  rating_after: number;
+  rating_delta: number;
+  xp_awarded: number;
+  points_awarded: number;
+}
+
+export interface DuelState {
+  id: number;
+  status: 'countdown' | 'active' | 'finished';
+  category: string;
+  starts_in_ms: number;
+  me: SessionState;
+  opponent: DuelOpponent;
+  result: DuelResult | null;
+}
+
+export interface DuelQueue {
+  category: string;
+  waited_seconds: number;
+  rating: number;
+  rating_window: number;
+}
+
+export interface DuelSnapshot {
+  queue: DuelQueue | null;
+  duel: DuelState | null;
+}
+
+// ---- Admin review ----
+
+export type AdminStatus = 'draft' | 'published' | 'retired';
+
+export interface AdminOption {
+  id: number;
+  body: string;
+  is_correct: boolean;
+  position: number;
+}
+
+export interface AdminQuestion {
+  id: number;
+  body: string;
+  difficulty: 1 | 2 | 3;
+  explanation: string | null;
+  source: 'own' | 'import';
+  status: AdminStatus;
+  category: { slug: string; name: string };
+  options: AdminOption[];
+}
+
+export interface AdminStat {
+  category: string;
+  status: AdminStatus;
+  total: number | string;
+}
+
+export interface AdminList {
+  data: AdminQuestion[];
+  meta: { current_page: number; last_page: number; total: number };
 }

@@ -1,6 +1,9 @@
-import type { AnswerResult, Category, SessionState, User } from './types';
+import type { DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
 
-const BASE = import.meta.env.VITE_API_BASE ?? '/api';
+// VITE_API_BASE is the full API address in production (for example https://api.example.com/api).
+// Empty or unset means "same site", which the dev server proxies to Laravel.
+const BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || '/api').replace(/\/+$/, '');
+export const API_BASE = BASE;
 const TOKEN_KEY = 'qa_token';
 
 let token: string | null = null;
@@ -87,6 +90,22 @@ export interface AnswerResponse {
   session: SessionState;
 }
 
+export interface AdminListParams {
+  status: AdminStatus;
+  category?: string;
+  search?: string;
+  page?: number;
+  per_page?: number;
+}
+
+export interface AdminQuestionPatch {
+  body?: string;
+  difficulty?: 1 | 2 | 3;
+  explanation?: string | null;
+  status?: AdminStatus;
+  options?: Pick<AdminOption, 'id' | 'body' | 'is_correct'>[];
+}
+
 export const api = {
   register: (p: RegisterPayload) => request<AuthResponse>('POST', '/auth/register', p),
   login: (email: string, password: string) => request<AuthResponse>('POST', '/auth/login', { email, password }),
@@ -98,4 +117,24 @@ export const api = {
   answer: (sessionId: number, questionId: number, optionId: number) =>
     request<{ data: AnswerResponse }>('POST', `/sessions/${sessionId}/answer`, { question_id: questionId, option_id: optionId }),
   finish: (sessionId: number) => request<{ data: SessionState }>('POST', `/sessions/${sessionId}/finish`),
+
+  // 1v1 duels
+  duelJoin: (category: string) => request<{ data: DuelSnapshot }>('POST', '/duels/queue', { category }),
+  duelLeaveQueue: () => request<{ data: DuelSnapshot }>('DELETE', '/duels/queue'),
+  duelActive: () => request<{ data: DuelSnapshot }>('GET', '/duels/active'),
+  duelGet: (id: number) => request<{ data: DuelState }>('GET', `/duels/${id}`),
+  duelAnswer: (id: number, questionId: number, optionId: number) =>
+    request<{ data: { result: AnswerResult | null; duel: DuelState } }>('POST', `/duels/${id}/answer`, { question_id: questionId, option_id: optionId }),
+  duelLeave: (id: number) => request<{ data: DuelState }>('POST', `/duels/${id}/leave`),
+
+  // Question review (admins only)
+  adminStats: () => request<{ data: AdminStat[] }>('GET', '/admin/stats'),
+  adminQuestions: (p: AdminListParams) => {
+    const qs = new URLSearchParams({ status: p.status, page: String(p.page ?? 1), per_page: String(p.per_page ?? 20) });
+    if (p.category) qs.set('category', p.category);
+    if (p.search) qs.set('search', p.search);
+    return request<AdminList>('GET', `/admin/questions?${qs}`);
+  },
+  adminUpdate: (id: number, patch: AdminQuestionPatch) => request<{ data: AdminQuestion }>('PATCH', `/admin/questions/${id}`, patch),
+  adminBulkStatus: (ids: number[], status: AdminStatus) => request<{ data: { updated: number } }>('POST', '/admin/questions/bulk-status', { ids, status }),
 };

@@ -20,16 +20,23 @@ const categories = [
 // Real starter questions, plus generated filler so a round can run long enough to see the difficulty ramp.
 const questions = [];
 let qid = 0;
-const addQ = (category, difficulty, body, correct, incorrect) => {
+const addQ = (category, difficulty, body, correct, incorrect, status = 'published') => {
   qid += 1;
   const opts = [correct, ...incorrect].map((b, i) => ({ id: qid * 10 + i, body: b, is_correct: i === 0 }));
-  questions.push({ id: qid, category, difficulty, body, options: opts, explanation: null });
+  questions.push({ id: qid, category, difficulty, body, options: opts, explanation: null, status });
 };
 for (const r of JSON.parse(readFileSync(new URL('./questions.json', import.meta.url)))) addQ(r.category, DIFF[r.difficulty], r.question, r.correct, r.incorrect);
 for (const c of categories) {
   for (let i = 1; i <= 36; i++) {
     const d = i <= 14 ? 1 : i <= 26 ? 2 : 3;
     addQ(c.slug, d, `Practice question ${i} for ${c.name} (preview data)?`, 'The right answer', ['A wrong answer', 'Another wrong answer', 'A third wrong answer']);
+  }
+}
+// Draft questions, so the review screen has something to work on.
+for (const c of categories) {
+  for (let i = 1; i <= 27; i++) {
+    addQ(c.slug, (i % 3) + 1, `Draft question ${i} for ${c.name}: which answer is correct?`, 'The correct answer', ['A wrong answer', 'Another wrong answer', 'A third wrong answer'], 'draft');
+    questions[questions.length - 1].explanation = 'This is preview data for the review screen.';
   }
 }
 questions.find((q) => q.body.startsWith('What is the capital city of Nigeria')).explanation = 'Abuja became the capital in 1991, replacing Lagos.';
@@ -45,7 +52,8 @@ const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 };
-const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email, xp: u.xp, level: u.level, points: u.points });
+const isAdmin = (u) => u.username === 'admin'; // in this mock, a player named "admin" is an admin
+const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email, xp: u.xp, level: u.level, points: u.points, is_admin: isAdmin(u), duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
 const levelFor = (xp) => 1 + Math.floor(Math.sqrt(xp / 100));
 const multiplierFor = (streak) => Math.min(CFG.maxMult, 1 + Math.floor(streak / CFG.comboStep));
 const remaining = (s) => s.bank - (now() - s.issuedAt);
@@ -53,14 +61,16 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math
 
 function state(s) {
   let question = null;
-  if (s.status === 'active' && s.qid) {
+  const startsIn = s.duel ? Math.max(0, s.duel.startsAt - now()) : null;
+  if (s.status === 'active' && s.qid && !startsIn) {
     const q = questions.find((x) => x.id === s.qid);
     question = { id: q.id, body: q.body, difficulty: q.difficulty, options: s.order.map((id) => ({ id, body: q.options.find((o) => o.id === id).body })) };
   }
   return {
     id: s.id, status: s.status, end_reason: s.endReason, category: s.category, score: s.score, streak: s.streak, best_streak: s.best,
     multiplier: multiplierFor(s.streak), correct_count: s.correct, wrong_count: s.wrong,
-    time_remaining_ms: s.status === 'active' ? Math.max(0, remaining(s)) : 0, question, xp_awarded: s.xpAwarded, points_awarded: s.pointsAwarded,
+    time_remaining_ms: s.status === 'active' ? Math.max(0, s.duel ? duelRem(s, now()) : remaining(s)) : 0, question, xp_awarded: s.xpAwarded, points_awarded: s.pointsAwarded,
+    ...(s.duel ? { duel_id: s.duel.id, starts_in_ms: startsIn } : {}),
   };
 }
 
@@ -68,7 +78,7 @@ function issue(s) {
   const target = s.correct >= CFG.hardFrom ? 3 : s.correct >= CFG.mediumFrom ? 2 : 1;
   const order = { 3: [3, 2, 1], 2: [2, 1, 3], 1: [1, 2, 3] }[target];
   for (const d of order) {
-    const pool = questions.filter((q) => q.category === s.category && q.difficulty === d && !s.asked.has(q.id));
+    const pool = questions.filter((q) => q.category === s.category && q.status === 'published' && q.difficulty === d && !s.asked.has(q.id));
     if (pool.length) {
       const q = pool[Math.floor(Math.random() * pool.length)];
       s.qid = q.id; s.order = shuffle(q.options.map((o) => o.id)); s.issuedAt = now();
@@ -81,9 +91,157 @@ function issue(s) {
 function finish(s, reason) {
   if (s.status === 'finished') return;
   s.status = 'finished'; s.endReason = reason; s.qid = null;
+  if (s.duel) { settle(s.duel); return; }
   s.xpAwarded = s.score; s.pointsAwarded = Math.floor(s.score / CFG.divisor);
   const u = s.user;
   u.xp += s.xpAwarded; u.points += s.pointsAwarded; u.level = levelFor(u.xp);
+}
+
+
+// ---------------------------------------------------------------------------
+// 1v1 duels (mirrors DuelEngine). If nobody turns up within BOT_AFTER_MS, a bot
+// opponent joins so the screen can be tried with a single browser.
+// ---------------------------------------------------------------------------
+const DCFG = { bank: 45000, countdown: Number(process.env.DUEL_COUNTDOWN_MS || 5000), maxDuration: 120000, minQuestions: 10, seq: [[1, 12], [2, 24], [3, 24]], k: 32, bonusXp: 25, bonusPts: 5, base: 150, step: 50, stepSec: 5, stale: 8000, botAfter: Number(process.env.BOT_AFTER_MS || 4000) };
+const BOT = { id: 0, username: 'rival_bot', level: 3, duelRating: 1000, isBot: true };
+const queue = new Map(); // user id -> { user, category, rating, queuedAt, lastSeen }
+const duels = new Map();
+let nextDuel = 1;
+
+const duelRem = (s, at) => Math.min(s.bank - Math.max(0, at - s.issuedAt), s.duel.deadline - at);
+const windowAfter = (waitedMs) => DCFG.base + Math.floor(waitedMs / 1000 / DCFG.stepSec) * DCFG.step;
+
+function issueDuel(s, at = now()) {
+  const id = s.duel.qids[s.correct + s.wrong];
+  if (id === undefined) return false;
+  const q = questions.find((x) => x.id === id);
+  s.qid = id; s.order = shuffle(q.options.map((o) => o.id)); s.issuedAt = Math.max(at, s.duel.startsAt);
+  return true;
+}
+
+function applyAnswer(s, q, correct, rem) {
+  const mult = multiplierFor(s.streak);
+  let points = 0, delta, sd = false;
+  if (correct) {
+    sd = rem <= CFG.sudden;
+    points = CFG.points[q.difficulty] * mult * (sd ? 2 : 1);
+    delta = CFG.bonus[q.difficulty];
+    s.streak++; s.best = Math.max(s.best, s.streak); s.correct++; s.score += points;
+  } else { delta = -CFG.penalty; s.streak = 0; s.wrong++; }
+  const newBank = Math.min(CFG.maxBank, rem + delta);
+  s.bank = Math.max(0, newBank);
+  return { points, delta, sd, mult: correct ? mult : 1, newBank };
+}
+
+function createDuel(a, b, category) {
+  const qids = [];
+  for (const [d, n] of DCFG.seq) qids.push(...shuffle(questions.filter((q) => q.category === category && q.status === 'published' && q.difficulty === d)).slice(0, n).map((q) => q.id));
+  const startsAt = now() + DCFG.countdown;
+  const d = { id: nextDuel++, category, startsAt, deadline: startsAt + DCFG.maxDuration, qids, runs: [], settled: false };
+  for (const user of [a, b]) {
+    const run = { id: nextSession++, user, duel: d, category, status: 'active', endReason: null, bank: DCFG.bank, issuedAt: 0, qid: null, order: [], score: 0, streak: 0, best: 0, correct: 0, wrong: 0, xpAwarded: 0, pointsAwarded: 0, ratingBefore: user.duelRating, nextAt: 0 };
+    issueDuel(run);
+    d.runs.push(run);
+  }
+  duels.set(d.id, d);
+  return d;
+}
+
+function tryMatch(user) {
+  const me = queue.get(user.id);
+  if (!me) return null;
+  const t = now();
+  let best = null, gap = Infinity;
+  for (const o of queue.values()) {
+    if (o === me || o.category !== me.category) continue;
+    if (t - o.lastSeen > DCFG.stale) { queue.delete(o.user.id); continue; }
+    const g = Math.abs(o.rating - me.rating);
+    if (g <= Math.max(windowAfter(t - me.queuedAt), windowAfter(t - o.queuedAt)) && g < gap) { best = o; gap = g; }
+  }
+  if (!best && t - me.queuedAt >= DCFG.botAfter) { queue.delete(user.id); return createDuel(user, BOT, me.category); }
+  if (!best) return null;
+  queue.delete(me.user.id); queue.delete(best.user.id);
+  return createDuel(me.user, best.user, me.category);
+}
+
+// The bot answers a question every few seconds, right about 70% of the time.
+function advanceBot(d) {
+  const b = d.runs.find((r) => r.user.isBot);
+  if (!b) return;
+  while (b.status === 'active' && now() >= d.startsAt) {
+    if (!b.nextAt) b.nextAt = b.issuedAt + 2500 + Math.random() * 2500;
+    if (b.nextAt > now()) break;
+    const at = b.nextAt;
+    const rem = duelRem(b, at);
+    if (rem <= 0) { finish(b, 'time_up'); break; }
+    const q = questions.find((x) => x.id === b.qid);
+    const r = applyAnswer(b, q, Math.random() < 0.7, rem);
+    if (r.newBank <= 0) finish(b, 'time_up');
+    else if (!issueDuel(b, at)) finish(b, 'pool_exhausted');
+    else b.nextAt = at + 2500 + Math.random() * 2500;
+  }
+}
+
+function refreshDuel(d) {
+  if (d.settled) return;
+  advanceBot(d);
+  for (const r of d.runs) if (r.status === 'active' && duelRem(r, now()) <= 0) finish(r, 'time_up');
+}
+
+function settle(d) {
+  if (d.settled || d.runs.some((r) => r.status !== 'finished')) return;
+  const [a, b] = d.runs;
+  const cmp = a.score !== b.score ? Math.sign(a.score - b.score) : Math.sign(a.correct - b.correct);
+  const score1 = cmp > 0 ? 1 : cmp < 0 ? 0 : 0.5;
+  const expected = 1 / (1 + 10 ** ((b.user.duelRating - a.user.duelRating) / 400));
+  const delta1 = Math.round(DCFG.k * (score1 - expected));
+  for (const [run, frac, delta] of [[a, score1, delta1], [b, 1 - score1, -delta1]]) {
+    const won = frac === 1;
+    const u = run.user;
+    run.outcome = won ? 'win' : frac === 0 ? 'loss' : 'draw';
+    run.xpAwarded = run.score + (won ? DCFG.bonusXp : 0);
+    run.pointsAwarded = Math.floor(run.score / CFG.divisor) + (won ? DCFG.bonusPts : 0);
+    run.ratingAfter = run.ratingBefore + delta;
+    if (u.isBot) continue;
+    u.xp += run.xpAwarded; u.points += run.pointsAwarded; u.level = levelFor(u.xp); u.duelRating = run.ratingAfter;
+    if (run.outcome === 'win') u.won++; else if (run.outcome === 'loss') u.lost++; else u.drawn++;
+  }
+  d.settled = true;
+}
+
+function duelState(d, user) {
+  refreshDuel(d);
+  const me = d.runs.find((r) => r.user === user);
+  const opp = d.runs.find((r) => r !== me);
+  const t = now();
+  const active = opp.status === 'active';
+  return {
+    id: d.id, status: d.settled ? 'finished' : t < d.startsAt ? 'countdown' : 'active', category: d.category, starts_in_ms: Math.max(0, d.startsAt - t),
+    me: state(me),
+    opponent: { username: opp.user.username, level: opp.user.level, rating: opp.ratingBefore, score: opp.score, streak: opp.streak, correct_count: opp.correct, wrong_count: opp.wrong, finished: !active, time_remaining_ms: active ? Math.max(0, duelRem(opp, t)) : 0 },
+    result: d.settled ? { outcome: me.outcome, my_score: me.score, opponent_score: opp.score, rating_before: me.ratingBefore, rating_after: me.ratingAfter, rating_delta: me.ratingAfter - me.ratingBefore, xp_awarded: me.xpAwarded, points_awarded: me.pointsAwarded } : null,
+  };
+}
+
+const activeDuelOf = (user) => {
+  for (const d of duels.values()) {
+    if (d.settled || !d.runs.some((r) => r.user === user)) continue;
+    refreshDuel(d);
+    if (!d.settled) return d;
+  }
+  return null;
+};
+
+function snapshot(user) {
+  const d = activeDuelOf(user);
+  if (d) return { queue: null, duel: duelState(d, user) };
+  const entry = queue.get(user.id);
+  if (!entry) return { queue: null, duel: null };
+  entry.lastSeen = now();
+  const m = tryMatch(user);
+  if (m) return { queue: null, duel: duelState(m, user) };
+  const waited = Math.floor((now() - entry.queuedAt) / 1000);
+  return { queue: { category: entry.category, waited_seconds: waited, rating: entry.rating, rating_window: windowAfter(waited * 1000) }, duel: null };
 }
 
 function readBody(req) {
@@ -97,7 +255,7 @@ function readBody(req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname.replace(/^\/api/, '');
-  const body = req.method === 'POST' ? await readBody(req) : {};
+  const body = ['POST', 'PATCH'].includes(req.method) ? await readBody(req) : {};
   const user = tokens.get((req.headers.authorization || '').replace('Bearer ', ''));
   const needAuth = () => { if (!user) { json(res, 401, { message: 'Unauthenticated.' }); return false; } return true; };
   const invalid = (errors) => json(res, 422, { message: 'The given data was invalid.', errors });
@@ -114,7 +272,7 @@ const server = http.createServer(async (req, res) => {
     if (String(body.password || '').length < 8) errors.password = ['The password field must be at least 8 characters.'];
     else if (body.password !== body.password_confirmation) errors.password = ['The password field confirmation does not match.'];
     if (Object.keys(errors).length) return invalid(errors);
-    const u = { id: nextUser++, name: body.name, username, email: body.email, password: body.password, xp: 0, level: 1, points: 0 };
+    const u = { id: nextUser++, name: body.name, username, email: body.email, password: body.password, xp: 0, level: 1, points: 0, duelRating: 1000, won: 0, lost: 0, drawn: 0 };
     users.set(u.email, u);
     return json(res, 201, { user: publicUser(u), token: mk(u) });
   }
@@ -133,7 +291,102 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && path === '/categories') {
     if (process.env.EMPTY_CATEGORIES) return json(res, 200, { data: [] }); // simulates an unseeded database
-    return json(res, 200, { data: categories.map((c) => ({ ...c, questions_count: questions.filter((q) => q.category === c.slug).length })) });
+    return json(res, 200, { data: categories.map((c) => ({ ...c, questions_count: questions.filter((q) => q.category === c.slug && q.status === 'published').length })) });
+  }
+
+
+  if (path.startsWith('/admin')) {
+    if (!needAuth()) return;
+    if (!isAdmin(user)) return json(res, 403, { error: 'forbidden', message: 'Admins only.' });
+    const adminShape = (q) => ({
+      id: q.id, body: q.body, difficulty: q.difficulty, explanation: q.explanation, source: 'own', status: q.status,
+      category: { slug: q.category, name: categories.find((c) => c.slug === q.category).name },
+      options: q.options.map((o, i) => ({ id: o.id, body: o.body, is_correct: o.is_correct, position: i })),
+    });
+
+    if (req.method === 'GET' && path === '/admin/stats') {
+      const rows = {};
+      for (const q of questions) { const k = q.category + '|' + q.status; rows[k] = (rows[k] || 0) + 1; }
+      return json(res, 200, { data: Object.entries(rows).map(([k, total]) => { const [category, status] = k.split('|'); return { category, status, total }; }) });
+    }
+    if (req.method === 'GET' && path === '/admin/questions') {
+      const status = url.searchParams.get('status') || 'draft';
+      const category = url.searchParams.get('category');
+      const search = (url.searchParams.get('search') || '').toLowerCase();
+      const page = Math.max(1, Number(url.searchParams.get('page') || 1));
+      const per = Math.min(100, Math.max(5, Number(url.searchParams.get('per_page') || 20)));
+      const all = questions.filter((q) => q.status === status && (!category || q.category === category) && (!search || q.body.toLowerCase().includes(search)));
+      const last = Math.max(1, Math.ceil(all.length / per));
+      return json(res, 200, { data: all.slice((page - 1) * per, page * per).map(adminShape), meta: { current_page: page, last_page: last, total: all.length } });
+    }
+    if (req.method === 'POST' && path === '/admin/questions/bulk-status') {
+      if (!['draft', 'published', 'retired'].includes(body.status)) return invalid({ status: ['The selected status is invalid.'] });
+      let n = 0;
+      for (const q of questions) if ((body.ids || []).includes(q.id)) { q.status = body.status; n++; }
+      return json(res, 200, { data: { updated: n } });
+    }
+    const m = path.match(/^\/admin\/questions\/(\d+)$/);
+    if (req.method === 'PATCH' && m) {
+      const q = questions.find((x) => x.id === Number(m[1]));
+      if (!q) return json(res, 404, { message: 'Not found.' });
+      if (body.options) {
+        if (body.options.filter((o) => o.is_correct).length !== 1) return invalid({ options: ['Mark exactly one option as correct.'] });
+        const bodies = body.options.map((o) => String(o.body).trim().toLowerCase());
+        if (new Set(bodies).size !== bodies.length) return invalid({ options: ['Every option must be different.'] });
+        for (const o of body.options) { const t = q.options.find((x) => x.id === o.id); if (t) { t.body = o.body.trim(); t.is_correct = !!o.is_correct; } }
+      }
+      if (body.body !== undefined) {
+        if (questions.some((x) => x.id !== q.id && x.body.toLowerCase() === String(body.body).trim().toLowerCase())) return invalid({ body: ['Another question already has this text.'] });
+        q.body = String(body.body).trim();
+      }
+      if (body.difficulty) q.difficulty = Number(body.difficulty);
+      if ('explanation' in body) q.explanation = body.explanation || null;
+      if (body.status) q.status = body.status;
+      return json(res, 200, { data: adminShape(q) });
+    }
+  }
+
+  if (path.startsWith('/duels')) {
+    if (!needAuth()) return;
+
+    if (req.method === 'POST' && path === '/duels/queue') {
+      const cat = categories.find((c) => c.slug === body.category);
+      if (!cat) return json(res, 422, { error: 'unknown_category', message: 'That category does not exist.' });
+      if (activeDuelOf(user)) return json(res, 409, { error: 'duel_in_progress', message: 'You are already in a duel.' });
+      const solo = [...sessions.values()].find((x) => x.user === user && x.status === 'active');
+      if (solo && remaining(solo) > 0) return json(res, 409, { error: 'round_in_progress', message: 'Finish your solo round first.' });
+      if (questions.filter((q) => q.category === cat.slug && q.status === 'published').length < DCFG.minQuestions) return json(res, 422, { error: 'not_enough_questions', message: 'This category does not have enough questions for a duel yet.' });
+      queue.set(user.id, { user, category: cat.slug, rating: user.duelRating, queuedAt: now(), lastSeen: now() });
+      return json(res, 200, { data: snapshot(user) });
+    }
+    if (req.method === 'DELETE' && path === '/duels/queue') { queue.delete(user.id); return json(res, 200, { data: { queue: null, duel: null } }); }
+    if (req.method === 'GET' && path === '/duels/active') return json(res, 200, { data: snapshot(user) });
+
+    const dm = path.match(/^\/duels\/(\d+)(?:\/(answer|leave))?$/);
+    if (dm) {
+      const d = duels.get(Number(dm[1]));
+      const me = d?.runs.find((r) => r.user === user);
+      if (!me) return json(res, 404, { message: 'Not found.' });
+
+      if (req.method === 'GET' && !dm[2]) return json(res, 200, { data: duelState(d, user) });
+      if (req.method === 'POST' && dm[2] === 'leave') { refreshDuel(d); finish(me, 'quit'); return json(res, 200, { data: duelState(d, user) }); }
+      if (req.method === 'POST' && dm[2] === 'answer') {
+        refreshDuel(d);
+        if (d.settled || me.status !== 'active') return json(res, 409, { error: 'round_over', message: 'This duel has already ended.' });
+        const at = now();
+        if (at < d.startsAt) return json(res, 409, { error: 'not_started', message: 'The duel has not started yet.' });
+        if (me.qid !== Number(body.question_id)) return json(res, 409, { error: 'stale_question', message: 'That is not the current question.' });
+        if (!me.order.includes(Number(body.option_id))) return json(res, 422, { error: 'invalid_option', message: 'That option does not belong to this question.' });
+        let rem = duelRem(me, at);
+        if (rem < -CFG.grace) { finish(me, 'time_up'); return json(res, 200, { data: { result: null, duel: duelState(d, user) } }); }
+        const q = questions.find((x) => x.id === me.qid);
+        const correct = q.options.find((o) => o.id === Number(body.option_id)).is_correct;
+        const r = applyAnswer(me, q, correct, Math.max(0, rem));
+        if (r.newBank <= 0) finish(me, 'time_up');
+        else if (!issueDuel(me, at)) finish(me, 'pool_exhausted');
+        return json(res, 200, { data: { result: { correct, correct_option_id: q.options.find((o) => o.is_correct).id, explanation: q.explanation, points_awarded: r.points, multiplier: r.mult, sudden_death: r.sd, time_delta_ms: r.delta }, duel: duelState(d, user) } });
+      }
+    }
   }
 
   if (path.startsWith('/sessions')) {
@@ -143,6 +396,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/sessions/start') {
       const cat = categories.find((c) => c.slug === body.category);
       if (!cat) return json(res, 422, { error: 'unknown_category', message: 'That category does not exist.' });
+      if (activeDuelOf(user)) return json(res, 409, { error: 'duel_in_progress', message: 'Finish your duel before starting a solo round.' });
       if (mine) {
         if (remaining(mine) > 0) return json(res, 409, { error: 'round_in_progress', message: 'You already have a round in progress.', session: state(mine) });
         finish(mine, 'time_up');

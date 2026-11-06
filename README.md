@@ -1,52 +1,94 @@
-# Q&A Game: web app (Step 3)
+# QuizRush web
 
-React + TypeScript + Vite + Tailwind. It talks to the Laravel API in `../api-overlay`.
+The player-facing app for the Q&A game: sign in, pick a category, race the clock, climb the ranks. Built with React, TypeScript, Vite and Tailwind. It talks to the [API repo](../qa-game-api) over HTTP and holds no game logic of its own; the server decides every answer, score and clock.
 
-## Run it
+"QuizRush" is a placeholder name. Change `APP_NAME` in `src/config.ts`.
+
+## Quick start
+
+Requires Node 20.19 or newer (22 recommended).
 
 ```bash
-cd web
 npm install
-npm run dev          # http://localhost:5173
+npm run dev        # http://localhost:5173
 ```
 
-Run the Laravel API as well (`php artisan serve`, port 8000). The dev server proxies `/api` to it, so there is nothing to configure and no CORS to set up.
+Run the API too (`php artisan serve`, port 8000). The dev server forwards every `/api` request to it, so there is nothing to configure and no CORS to set up.
 
-No backend running yet? Preview the whole game against the built-in mock API, which follows the same rules and response shapes:
+No API running? Preview everything against the built-in mock, which follows the same rules and response shapes:
 
 ```bash
 npm run mock                                          # terminal 1, port 8787
 VITE_API_TARGET=http://localhost:8787 npm run dev     # terminal 2
 ```
 
-On Windows PowerShell use: `$env:VITE_API_TARGET="http://localhost:8787"; npm run dev`
+On Windows PowerShell: `$env:VITE_API_TARGET="http://localhost:8787"; npm run dev`
+
+In the mock, a player named `admin` gets the question review screen.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server with hot reload |
+| `npm run typecheck` | TypeScript check, no output files |
+| `npm run build` | Type-check, then build to `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm run mock` | Start the mock API on port 8787 |
+
+GitHub Actions runs `typecheck` and `build` on every push and pull request.
 
 ## Screens
 
 | Route | What it is |
 |---|---|
 | `/login` | Create account or sign in, beside a live demo of the time-bank ring |
-| `/` | Lobby: rank, XP progress, points, category picker, resume banner |
-| `/play` | The round: ring, score, combo, question, answers |
+| `/` | Lobby: rank, XP, points, category picker, resume banner |
+| `/play` | The round: timer ring, score, combo, question, answers (keys 1 to 4 or A to D) |
 | `/results` | Score, XP and points earned, accuracy, level progress |
-
-Keyboard: press 1 to 4 (or A to D) to answer.
+| `/admin` | Question review, for admins only: approve, reject and edit drafts |
 
 ## Where things live
 
-- `src/config.ts`: product name (`APP_NAME` is a placeholder), colours, rank tiers, level maths
-- `src/index.css`: design tokens and the glass, button and answer styles
-- `src/components/TimerRing.tsx`: the 90-segment time bank
-- `src/store/game.ts`: round state and the answer flow
-- `src/lib/api.ts`: every API call, in one place
-- `mock-api/`: stand-in server for previewing without PHP
+```
+src/
+  config.ts              product name, colours, ranks, level maths
+  index.css              design tokens and shared styles
+  lib/api.ts             every API call, in one place
+  lib/useCountdown.ts    smooth local countdown, corrected by the server
+  store/auth.ts          signed-in player
+  store/game.ts          the round in progress and the answer flow
+  components/            TimerRing, Burst, RankBadge, ...
+  pages/                 one file per screen
+mock-api/                stand-in server for previewing without PHP
+```
 
-## How the clock works on screen
+## How the clock works
 
-The server owns the real clock. Every response says how much time is left; the ring counts down locally between responses so it looks smooth, and is corrected on the next response. If the local clock reaches zero, the app asks the server whether the round is really over.
+The server owns the real clock. Every response says how much time is left; the ring counts down locally between responses so it moves smoothly, and is corrected on the next response. If the local clock reaches zero, the app asks the server whether the round is really over.
 
-The next question appears the instant an answer is submitted, because the server starts its clock then. Feedback (screen flash, floating +2.0s, the "last answer" strip) plays over the new question rather than delaying it.
+The next question appears the instant an answer is submitted, because the server starts its clock then. Feedback plays over the new question rather than delaying it.
 
-## Production
+## Configuration
 
-`npm run build` writes `dist/`. Serve it from the same domain as the API (or add CORS rules in Laravel's `config/cors.php`) so `/api` calls work without a proxy. Set `VITE_API_BASE` if the API lives elsewhere.
+| Variable | Used for | Default |
+|---|---|---|
+| `VITE_API_BASE` | Full API address in production, for example `https://api.example.com/api` | `/api` (same site) |
+| `VITE_API_TARGET` | Where the dev server forwards `/api` | `http://localhost:8000` |
+
+| `VITE_REVERB_APP_KEY`, `_HOST`, `_PORT`, `_SCHEME` | Optional live duel updates over Reverb | unset (polling only) |
+
+`VITE_` variables are baked into the build and visible to anyone, so never put a secret in one. See `.env.example`.
+
+## Deploying (Cloudflare Pages)
+
+1. Create a Pages project from this repo.
+2. Build command `npm run build`, output directory `dist`, Node version 22.
+3. Add the environment variable `VITE_API_BASE` with the full API address, then redeploy. It is read at build time.
+4. In the API's settings, add the site's address to `CORS_ALLOWED_ORIGINS`, or the browser will block every request.
+
+Pages serves `index.html` for unknown paths when there is no `404.html`, so refreshing on `/play` works. Any other static host needs the same "send every path to index.html" rule.
+
+## Trying duels with one browser
+
+`npm run mock` starts a fake API. In it, a waiting player gets a bot opponent after 4 seconds, so you can play a whole duel alone. Set `BOT_AFTER_MS=600000` to wait for a second human instead (open a second browser profile), and `DUEL_COUNTDOWN_MS=2000` to shorten the countdown.

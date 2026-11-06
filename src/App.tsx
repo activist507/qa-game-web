@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Backdrop } from './components/Backdrop';
+import AdminPage from './pages/AdminPage';
+import DuelPage from './pages/DuelPage';
 import AuthPage from './pages/AuthPage';
 import GamePage from './pages/GamePage';
 import LobbyPage from './pages/LobbyPage';
@@ -26,7 +28,9 @@ export default function App() {
         <Route element={<RequireAuth />}>
           <Route path="/" element={<LobbyPage />} />
           <Route path="/play" element={<GamePage />} />
+          <Route path="/duel" element={<DuelPage />} />
           <Route path="/results" element={<ResultsPage />} />
+          <Route path="/admin" element={<AdminPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
