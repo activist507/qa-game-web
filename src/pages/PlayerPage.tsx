@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Flame, Swords } from 'lucide-react';
+import { ArrowLeft, Award, Flame, Swords } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
+import { BadgeIcon } from '../components/BadgeIcon';
 import { RankBadge } from '../components/RankBadge';
 import { COLORS, rankFor } from '../config';
 import { ApiError, api } from '../lib/api';
@@ -104,6 +105,25 @@ export default function PlayerPage() {
               <Stat label="Lost" value={num(p.duels.lost)} color={COLORS.hot} />
               <Stat label="Win rate" value={num(p.duels.win_rate, '%')} />
             </dl>
+
+            <h2 className="mb-3 mt-8 flex items-center gap-2 text-lg font-semibold text-ink/80">
+              <Award size={18} aria-hidden="true" /> Badges
+              <span className="font-mono text-sm font-normal text-mute">
+                {p.badges.unlocked}/{p.badges.total}
+              </span>
+            </h2>
+            {p.badges.items.length === 0 ? (
+              <p className="text-sm text-mute">No badges yet.</p>
+            ) : (
+              <ul className="flex flex-wrap gap-2">
+                {p.badges.items.map((b) => (
+                  <li key={b.key} className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1.5 pl-2 pr-3 text-sm">
+                    <BadgeIcon name={b.icon} size={16} className="text-amber" />
+                    {b.title}
+                  </li>
+                ))}
+              </ul>
+            )}
           </>
         )}
       </main>

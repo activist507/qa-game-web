@@ -101,6 +101,29 @@ export interface PlayerProfile {
   favourite_category: string | null;
   best_streak_days: number;
   duels: { rating: number; played: number; won: number; lost: number; drawn: number; win_rate: number | null };
+  badges: { unlocked: number; total: number; items: { key: string; title: string; icon: string }[] };
+}
+
+// ---- Achievements ----
+
+export interface Achievement {
+  key: string;
+  title: string;
+  description: string;
+  icon: string;
+  reward_points: number;
+  target: number;
+  progress: number;
+  unlocked: boolean;
+  unlocked_at: string | null;
+  /** Unlocked, but the player has not been shown it yet. */
+  is_new: boolean;
+}
+
+export interface AchievementsOverview {
+  unlocked: number;
+  total: number;
+  items: Achievement[];
 }
 
 // ---- Daily quests and streak ----

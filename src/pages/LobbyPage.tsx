@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Medal, MailCheck, Play, Swords, Trophy } from 'lucide-react';
+import { Award, Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Medal, MailCheck, Play, Swords, Trophy } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
@@ -12,6 +12,7 @@ import { QuestsPanel } from '../components/QuestsPanel';
 import { useCategories } from '../store/categories';
 import { useDuel } from '../store/duel';
 import { useGame } from '../store/game';
+import { useAchievements } from '../store/achievements';
 import { useQuests } from '../store/quests';
 
 const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal } as const;
@@ -21,6 +22,8 @@ export default function LobbyPage() {
   const user = useAuth((s) => s.user)!;
   const refresh = useAuth((s) => s.refresh);
   const logout = useAuth((s) => s.logout);
+  const badges = useAchievements((s) => s.overview);
+  const newBadges = badges ? badges.items.filter((b) => b.is_new).length : 0;
   const { start, resume } = useGame.getState();
   const session = useGame((s) => s.session);
   const duel = useDuel((s) => s.duel);
@@ -39,6 +42,7 @@ export default function LobbyPage() {
       .finally(() => {
         refresh();
         useQuests.getState().load();
+        useAchievements.getState().load();
         useDuel.getState().reset();
         useDuel.getState().poll();
         resume().then((s) => {
@@ -231,7 +235,20 @@ export default function LobbyPage() {
             </div>
           </Link>
 
-          <Link to="/leaderboard" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5 sm:col-span-2">
+          <Link to="/achievements" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
+            <span className="grid size-11 place-items-center rounded-xl bg-violet/15 text-violet">
+              <Award size={22} aria-hidden="true" />
+            </span>
+            <div className="flex-1">
+              <p className="font-semibold">
+                Badges
+                {newBadges > 0 && <span className="ml-2 rounded-full bg-mint/20 px-2 py-0.5 text-xs font-medium text-mint">{newBadges} new</span>}
+              </p>
+              <p className="text-sm text-mute">{badges ? `${badges.unlocked} of ${badges.total} earned.` : 'Earn points for milestones.'}</p>
+            </div>
+          </Link>
+
+          <Link to="/leaderboard" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
             <span className="grid size-11 place-items-center rounded-xl bg-cyan/15 text-cyan">
               <Medal size={22} aria-hidden="true" />
             </span>

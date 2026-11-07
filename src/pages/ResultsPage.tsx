@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Backdrop } from '../components/Backdrop';
@@ -8,6 +8,9 @@ import { COLORS, END_REASON_TEXT, levelProgress, rankFor } from '../config';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useGame } from '../store/game';
+import { BadgeIcon } from '../components/BadgeIcon';
+import type { Achievement } from '../lib/types';
+import { useAchievements } from '../store/achievements';
 import { useQuests } from '../store/quests';
 
 export default function ResultsPage() {
@@ -16,6 +19,7 @@ export default function ResultsPage() {
   const user = useAuth((s) => s.user);
   const refresh = useAuth((s) => s.refresh);
   const quests = useQuests((s) => s.overview);
+  const [unlocked, setUnlocked] = useState<Achievement[]>([]);
   // Set when we are leaving on purpose, so clearing the round does not trigger the "no round" redirect.
   const leaving = useRef(false);
 
@@ -23,6 +27,14 @@ export default function ResultsPage() {
   useEffect(() => {
     refresh();
     useQuests.getState().load(); // this round may have finished a quest or extended the streak
+    // Badges this round unlocked: show them here once, then mark them as seen.
+    useAchievements.getState().load().then((o) => {
+      const fresh = o?.items.filter((i) => i.is_new) ?? [];
+      if (fresh.length) {
+        setUnlocked(fresh);
+        useAchievements.getState().markSeen();
+      }
+    });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!session || session.status !== 'finished') return leaving.current ? <Backdrop /> : <Navigate to="/" replace />;
@@ -70,6 +82,26 @@ export default function ResultsPage() {
           <span className="rounded-full border border-violet/40 bg-violet/12 px-4 py-1.5 font-mono text-sm tabular-nums">+{session.xp_awarded.toLocaleString()} XP</span>
           {tournamentId === undefined && <span className="rounded-full border border-cyan/40 bg-cyan/10 px-4 py-1.5 font-mono text-sm tabular-nums">+{session.points_awarded.toLocaleString()} points</span>}
         </div>
+        {unlocked.length > 0 && (
+          <section className="glass mt-6 p-4" aria-label="New badges" role="status">
+            <p className="text-sm font-medium text-mute">{unlocked.length === 1 ? 'Badge unlocked' : `${unlocked.length} badges unlocked`}</p>
+            <ul className="mt-3 space-y-2">
+              {unlocked.map((b) => (
+                <li key={b.key} className="flex items-center gap-3">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl" style={{ background: `${COLORS.amber}22`, color: COLORS.amber, boxShadow: `0 0 18px ${COLORS.amber}33` }}>
+                    <BadgeIcon name={b.icon} size={20} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">{b.title}</span>
+                    <span className="block text-sm text-mute">{b.description}</span>
+                  </span>
+                  <span className="font-mono text-sm tabular-nums" style={{ color: COLORS.mint }}>+{b.reward_points}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {tournamentId !== undefined && <p className="mt-3 text-center text-sm text-mute">Your best attempt counts. Prize points are paid when the tournament closes.</p>}
 
         <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">

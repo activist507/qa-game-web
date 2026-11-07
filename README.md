@@ -108,3 +108,7 @@ The mock gives every player three fixed quests (answer 20, get 15 right, finish 
 ## Leaderboard and profiles in the mock
 
 `/leaderboard` has four tabs (this week, this month, all time, duels) and `/players/:username` shows a public profile. The mock adds six pretend players (nova_k, lagos_ace, mira, zed, tobi, hana) so the boards are not empty. Profiles never show an email address.
+
+## Badges in the mock
+
+`/achievements` lists badges with progress; earned ones come first. The mock has 10 badges (the real API has 21, set in `config/game.php`). Unlocks are checked when a solo round ends and when a quest is claimed, and the results screen shows what that round unlocked.
