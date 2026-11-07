@@ -8,9 +8,11 @@ import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, levelProgress, rankFor } from '../config';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../store/auth';
+import { QuestsPanel } from '../components/QuestsPanel';
 import { useCategories } from '../store/categories';
 import { useDuel } from '../store/duel';
 import { useGame } from '../store/game';
+import { useQuests } from '../store/quests';
 
 const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal } as const;
 
@@ -36,6 +38,7 @@ export default function LobbyPage() {
       .load()
       .finally(() => {
         refresh();
+        useQuests.getState().load();
         useDuel.getState().reset();
         useDuel.getState().poll();
         resume().then((s) => {
@@ -112,6 +115,8 @@ export default function LobbyPage() {
         </section>
 
         <VerifyBanner />
+
+        <QuestsPanel />
 
         {resumable && (
           <section className="mt-5 flex flex-col gap-3 rounded-2xl border border-cyan/40 bg-cyan/8 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Round in progress">

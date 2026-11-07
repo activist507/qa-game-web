@@ -100,3 +100,7 @@ Pages serves `index.html` for unknown paths when there is no `404.html`, so refr
 ## Accounts in the mock
 
 Emails are not sent by the mock. When you ask for a password reset or a confirmation email, the mock API prints the link in its terminal; open it to try the pages. Set `MOCK_WEB` to the web app's address if it is not `http://localhost:5173`.
+
+## Daily quests in the mock
+
+The mock gives every player three fixed quests (answer 20, get 15 right, finish 3 rounds) and a play streak. Progress is added when a solo round ends with at least 3 answers, and the first such round of the day starts the streak. The real API picks quests per day and resets them at midnight in `GAME_TIMEZONE`.
