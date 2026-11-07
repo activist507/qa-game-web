@@ -8,18 +8,21 @@ import { COLORS, END_REASON_TEXT, levelProgress, rankFor } from '../config';
 import { ApiError } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useGame } from '../store/game';
+import { useQuests } from '../store/quests';
 
 export default function ResultsPage() {
   const nav = useNavigate();
   const session = useGame((s) => s.session);
   const user = useAuth((s) => s.user);
   const refresh = useAuth((s) => s.refresh);
+  const quests = useQuests((s) => s.overview);
   // Set when we are leaving on purpose, so clearing the round does not trigger the "no round" redirect.
   const leaving = useRef(false);
 
   // The round just paid out, so pull the new XP, level and points.
   useEffect(() => {
     refresh();
+    useQuests.getState().load(); // this round may have finished a quest or extended the streak
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!session || session.status !== 'finished') return leaving.current ? <Backdrop /> : <Navigate to="/" replace />;
@@ -80,6 +83,13 @@ export default function ResultsPage() {
             </div>
           ))}
         </dl>
+
+        {quests && (
+          <p className="mt-4 text-center text-sm text-mute" role="status">
+            {quests.streak.days > 0 && <span style={{ color: COLORS.amber }}>{quests.streak.days}-day streak. </span>}
+            {quests.quests.some((q) => q.completed && !q.claimed) ? 'A daily quest is ready to claim in the lobby.' : 'Your daily quests are in the lobby.'}
+          </p>
+        )}
 
         <section className="glass mt-4 flex items-center gap-4 p-4" aria-label="Level progress">
           <RankBadge level={level} size={52} />

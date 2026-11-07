@@ -104,6 +104,45 @@ function finish(s, reason) {
   if (s.tournament) recordAttempt(s);
   const u = s.user;
   u.xp += s.xpAwarded; u.points += s.pointsAwarded; u.level = levelFor(u.xp);
+  questRound(u, s);
+}
+
+// ---------------------------------------------------------------------------
+// Daily quests and streak (mirrors QuestService, simplified: one fixed day).
+const QUEST_MIN_ANSWERS = 3, QUEST_BONUS = 25;
+const QUEST_POOL = [
+  { type: 'answers', title: 'Answer {target} questions', target: 20, reward: 20 },
+  { type: 'correct', title: 'Get {target} answers right', target: 15, reward: 15 },
+  { type: 'rounds', title: 'Finish {target} rounds', target: 3, reward: 10 },
+];
+function questsFor(u) {
+  if (!u.quests) {
+    u.quests = QUEST_POOL.map((q, i) => ({ id: nextQuest++, type: q.type, title: q.title.replace('{target}', q.target), target: q.target, reward_points: q.reward, progress: 0, completed: false, claimed: false }));
+    u.streak = { days: 0, best: 0, today: false };
+  }
+  return u.quests;
+}
+let nextQuest = 1;
+function questRound(u, s) {
+  const answers = s.correct + s.wrong;
+  if (answers < QUEST_MIN_ANSWERS) return;
+  const qs = questsFor(u);
+  if (!u.streak.today) { u.streak.today = true; u.streak.days++; u.streak.best = Math.max(u.streak.best, u.streak.days); }
+  const add = { answers, correct: s.correct, rounds: 1 };
+  for (const q of qs) {
+    if (q.completed) continue;
+    q.progress += add[q.type] ?? 0;
+    if (q.progress >= q.target) q.completed = true;
+  }
+}
+function questOverview(u) {
+  const qs = questsFor(u), st = u.streak;
+  const next = [3, 7, 14, 30].find((d) => d > st.days) ?? 30;
+  return {
+    date: '2026-11-07', resets_in_ms: 5 * 3600000 + 12 * 60000, complete_bonus: QUEST_BONUS,
+    quests: qs.map((q) => ({ ...q, progress: Math.min(q.progress, q.target) })),
+    streak: { days: st.days, best: st.best, active_today: st.today, at_risk: st.days > 0 && !st.today, next_milestone: { days: next, bonus: { 3: 15, 7: 50, 14: 120, 30: 300 }[next] } },
+  };
 }
 
 
@@ -443,6 +482,23 @@ const server = http.createServer(async (req, res) => {
       if (body.status) q.status = body.status;
       return json(res, 200, { data: adminShape(q) });
     }
+  }
+
+  if (path.startsWith('/quests')) {
+    if (!needAuth()) return;
+    if (req.method === 'GET' && path === '/quests') return json(res, 200, { data: questOverview(user) });
+    const qm = path.match(/^\/quests\/(\d+)\/claim$/);
+    if (req.method === 'POST' && qm) {
+      const q = questsFor(user).find((x) => x.id === Number(qm[1]));
+      if (!q) return json(res, 404, { message: 'Not found.' });
+      if (q.claimed) return json(res, 409, { message: 'You already claimed that reward.', code: 'already_claimed' });
+      if (!q.completed) return json(res, 409, { message: 'Finish the quest first.', code: 'quest_not_complete' });
+      q.claimed = true; user.points += q.reward_points;
+      let bonus = 0;
+      if (questsFor(user).every((x) => x.claimed)) { bonus = QUEST_BONUS; user.points += bonus; }
+      return json(res, 200, { data: { reward_points: q.reward_points, bonus_points: bonus, points: user.points, overview: questOverview(user) } });
+    }
+    return json(res, 404, { message: 'Not found.' });
   }
 
   if (path.startsWith('/tournaments')) {

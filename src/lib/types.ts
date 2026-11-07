@@ -66,6 +66,43 @@ export interface AnswerResult {
   time_delta_ms: number;
 }
 
+// ---- Daily quests and streak ----
+
+export interface Quest {
+  id: number;
+  type: string;
+  title: string;
+  progress: number;
+  target: number;
+  reward_points: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface Streak {
+  days: number;
+  best: number;
+  active_today: boolean;
+  /** Alive, but nothing played yet today: a round keeps it going. */
+  at_risk: boolean;
+  next_milestone: { days: number; bonus: number };
+}
+
+export interface QuestsOverview {
+  date: string;
+  resets_in_ms: number;
+  complete_bonus: number;
+  quests: Quest[];
+  streak: Streak;
+}
+
+export interface QuestClaim {
+  reward_points: number;
+  bonus_points: number;
+  points: number;
+  overview: QuestsOverview;
+}
+
 // ---- Tournaments ----
 
 export type TournamentType = 'daily' | 'weekly' | 'monthly';
