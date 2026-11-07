@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Lock, Play, Swords, Trophy } from 'lucide-react';
+import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Play, Swords, Trophy } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
@@ -114,7 +114,7 @@ export default function LobbyPage() {
         {resumable && (
           <section className="mt-5 flex flex-col gap-3 rounded-2xl border border-cyan/40 bg-cyan/8 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Round in progress">
             <p>
-              <span className="font-semibold">Round in progress</span>
+              <span className="font-semibold">{resumable.tournament_id ? 'Tournament round in progress' : 'Round in progress'}</span>
               <span className="text-mute">
                 {' '}
                 in {resumable.category.replace('-', ' ')}, score {resumable.score.toLocaleString()}
@@ -210,16 +210,15 @@ export default function LobbyPage() {
             </span>
           </Link>
 
-          <div className="flex items-center gap-4 rounded-2xl border border-dashed border-white/12 p-4 text-mute">
-            <Trophy size={20} aria-hidden="true" />
-            <div className="flex-1">
-              <p className="font-medium text-ink/80">Tournaments</p>
-              <p className="text-sm">Daily, weekly and monthly leaderboards.</p>
-            </div>
-            <span className="flex items-center gap-1.5 text-sm">
-              <Lock size={14} aria-hidden="true" /> Coming soon
+          <Link to="/tournaments" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
+            <span className="grid size-11 place-items-center rounded-xl bg-amber/15 text-amber">
+              <Trophy size={22} aria-hidden="true" />
             </span>
-          </div>
+            <div className="flex-1">
+              <p className="font-semibold">Tournaments</p>
+              <p className="text-sm text-mute">Daily, weekly and monthly. Win points.</p>
+            </div>
+          </Link>
         </div>
       </div>
     </>

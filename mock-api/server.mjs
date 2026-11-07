@@ -56,7 +56,7 @@ const isAdmin = (u) => u.username === 'admin'; // in this mock, a player named "
 const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email, xp: u.xp, level: u.level, points: u.points, is_admin: isAdmin(u), duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
 const levelFor = (xp) => 1 + Math.floor(Math.sqrt(xp / 100));
 const multiplierFor = (streak) => Math.min(CFG.maxMult, 1 + Math.floor(streak / CFG.comboStep));
-const remaining = (s) => s.bank - (now() - s.issuedAt);
+const remaining = (s) => Math.min(s.bank - (now() - s.issuedAt), s.deadline ? s.deadline - now() : Infinity);
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 function state(s) {
@@ -71,10 +71,17 @@ function state(s) {
     multiplier: multiplierFor(s.streak), correct_count: s.correct, wrong_count: s.wrong,
     time_remaining_ms: s.status === 'active' ? Math.max(0, s.duel ? duelRem(s, now()) : remaining(s)) : 0, question, xp_awarded: s.xpAwarded, points_awarded: s.pointsAwarded,
     ...(s.duel ? { duel_id: s.duel.id, starts_in_ms: startsIn } : {}),
+    ...(s.tournament ? { tournament_id: s.tournament.id } : {}),
   };
 }
 
 function issue(s) {
+  if (s.tournament) {
+    const id = s.tournament.qids[s.correct + s.wrong];
+    if (id === undefined) return false;
+    s.qid = id; s.order = shuffle(questions.find((x) => x.id === id).options.map((o) => o.id)); s.issuedAt = now();
+    return true;
+  }
   const target = s.correct >= CFG.hardFrom ? 3 : s.correct >= CFG.mediumFrom ? 2 : 1;
   const order = { 3: [3, 2, 1], 2: [2, 1, 3], 1: [1, 2, 3] }[target];
   for (const d of order) {
@@ -92,7 +99,8 @@ function finish(s, reason) {
   if (s.status === 'finished') return;
   s.status = 'finished'; s.endReason = reason; s.qid = null;
   if (s.duel) { settle(s.duel); return; }
-  s.xpAwarded = s.score; s.pointsAwarded = Math.floor(s.score / CFG.divisor);
+  s.xpAwarded = s.score; s.pointsAwarded = s.tournament ? 0 : Math.floor(s.score / CFG.divisor);
+  if (s.tournament) recordAttempt(s);
   const u = s.user;
   u.xp += s.xpAwarded; u.points += s.pointsAwarded; u.level = levelFor(u.xp);
 }
@@ -244,6 +252,70 @@ function snapshot(user) {
   return { queue: { category: entry.category, waited_seconds: waited, rating: entry.rating, rating_window: windowAfter(waited * 1000) }, duel: null };
 }
 
+// ---------------------------------------------------------------------------
+// Tournaments (mirrors TournamentService). Three open ones plus a finished daily,
+// each with a few pretend players so the leaderboard has something on it.
+// ---------------------------------------------------------------------------
+const TTYPES = { daily: { name: 'Daily Rush', max: 3, pool: 500 }, weekly: { name: 'Weekly Showdown', max: 5, pool: 3000 }, monthly: { name: 'Monthly Championship', max: 10, pool: 10000 } };
+const SHARES = [30, 20, 12, 8, 6, 5, 5, 5, 5, 4];
+const FAKES = [['nova_k', 9, 410, 21], ['lagos_ace', 7, 360, 19], ['zed', 4, 300, 16], ['mira', 11, 250, 14], ['quickfingers', 3, 190, 11], ['tobi', 5, 140, 9], ['hana', 2, 90, 6]];
+const tournaments = [];
+let nextTournament = 1;
+
+function makeTournament(type, startsAt, endsAt, settled = false) {
+  const cat = categories.find((c) => questions.filter((q) => q.category === c.slug && q.status === 'published').length >= 20) ?? categories[0];
+  const qids = [];
+  for (const [d, n] of [[1, 15], [2, 20], [3, 20]]) qids.push(...shuffle(questions.filter((q) => q.category === cat.slug && q.status === 'published' && q.difficulty === d)).slice(0, n).map((q) => q.id));
+  const t = { id: nextTournament++, type, name: TTYPES[type].name, category: cat, startsAt, endsAt, qids, max: TTYPES[type].max, pool: TTYPES[type].pool, settled, entries: new Map(), fakes: FAKES.map(([username, level, best, correct], i) => ({ username, level, best: best - i * 3, correct, bestAt: startsAt + i * 1000 })) };
+  tournaments.push(t);
+  return t;
+}
+{
+  const d = new Date(); const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const week = new Date(day); week.setDate(day.getDate() + ((8 - day.getDay()) % 7 || 7));
+  const month = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  const dayMs = 86400000;
+  makeTournament('daily', day.getTime(), day.getTime() + dayMs);
+  makeTournament('weekly', week.getTime() - 7 * dayMs, week.getTime());
+  makeTournament('monthly', new Date(d.getFullYear(), d.getMonth(), 1).getTime(), month.getTime());
+  makeTournament('daily', day.getTime() - dayMs, day.getTime(), true);
+}
+
+function standings(t) {
+  const rows = [
+    ...t.fakes.map((f) => ({ ...f, e: null })),
+    ...[...t.entries.values()].filter((e) => e.best > 0).map((e) => ({ username: e.user.username, level: e.user.level, best: e.best, correct: e.correct, bestAt: e.bestAt, e })),
+  ];
+  return rows.sort((a, b) => b.best - a.best || b.correct - a.correct || a.bestAt - b.bestAt);
+}
+
+function prizeFor(t, index, placed) {
+  if (!t.settled || placed < 3) return 0;
+  const shares = SHARES.slice(0, placed); const total = shares.reduce((a, b) => a + b, 0);
+  const prizes = shares.map((x) => Math.floor((t.pool * x) / total));
+  prizes[0] += t.pool - prizes.reduce((a, b) => a + b, 0);
+  return prizes[index] ?? 0;
+}
+
+function tSummary(t, user) {
+  const rows = standings(t);
+  const e = t.entries.get(user.id);
+  const idx = e ? rows.findIndex((r) => r.e === e) : -1;
+  return {
+    id: t.id, type: t.type, name: t.name, category: { slug: t.category.slug, name: t.category.name },
+    starts_at: new Date(t.startsAt).toISOString(), ends_at: new Date(t.endsAt).toISOString(),
+    status: t.settled ? 'closed' : now() >= t.endsAt ? 'closing' : 'open', ends_in_ms: Math.max(0, t.endsAt - now()),
+    max_attempts: t.max, prize_pool: t.pool, prizes: SHARES.slice(0, 3).map((x) => Math.floor((t.pool * x) / 100)), entrants: rows.length,
+    me: e ? { attempts_used: e.attempts, attempts_left: Math.max(0, t.max - e.attempts), best_score: e.best, rank: idx >= 0 ? idx + 1 : null, prize_points: idx >= 0 ? prizeFor(t, idx, rows.length) : 0 } : null,
+  };
+}
+
+function recordAttempt(s) {
+  const e = s.tournament.entries.get(s.user.id);
+  if (!e || s.tournament.settled) return;
+  if (s.score > e.best || (s.score === e.best && s.correct > e.correct)) { e.best = s.score; e.correct = s.correct; e.bestAt = now(); }
+}
+
 function readBody(req) {
   return new Promise((resolve) => {
     let raw = '';
@@ -343,6 +415,38 @@ const server = http.createServer(async (req, res) => {
       if ('explanation' in body) q.explanation = body.explanation || null;
       if (body.status) q.status = body.status;
       return json(res, 200, { data: adminShape(q) });
+    }
+  }
+
+  if (path.startsWith('/tournaments')) {
+    if (!needAuth()) return;
+    if (req.method === 'GET' && path === '/tournaments') {
+      return json(res, 200, { data: { open: tournaments.filter((t) => !t.settled).map((t) => tSummary(t, user)), closed: tournaments.filter((t) => t.settled).map((t) => tSummary(t, user)) } });
+    }
+    const tm = path.match(/^\/tournaments\/(\d+)(?:\/(play))?$/);
+    const t = tm && tournaments.find((x) => x.id === Number(tm[1]));
+    if (!t) return json(res, 404, { message: 'Not found.' });
+
+    if (req.method === 'GET' && !tm[2]) {
+      const rows = standings(t);
+      return json(res, 200, { data: { ...tSummary(t, user), leaderboard: rows.slice(0, 25).map((r, i) => ({ rank: i + 1, user_id: r.e ? r.e.user.id : -(i + 1), username: r.username, level: r.level, best_score: r.best, best_correct: r.correct, prize_points: prizeFor(t, i, rows.length) })) } });
+    }
+    if (req.method === 'POST' && tm[2] === 'play') {
+      if (t.settled || now() >= t.endsAt) return json(res, 409, { error: 'tournament_not_open', message: 'This tournament is not open.' });
+      if (activeDuelOf(user)) return json(res, 409, { error: 'duel_in_progress', message: 'Finish your duel before starting a solo round.' });
+      const open = [...sessions.values()].find((x) => x.user === user && x.status === 'active');
+      if (open) {
+        if (remaining(open) > 0) return json(res, 409, { error: 'round_in_progress', message: 'You already have a round in progress.', session: state(open) });
+        finish(open, 'time_up');
+      }
+      let e = t.entries.get(user.id);
+      if (!e) { e = { user, attempts: 0, best: 0, correct: 0, bestAt: 0 }; t.entries.set(user.id, e); }
+      if (e.attempts >= t.max) return json(res, 409, { error: 'no_attempts_left', message: 'You have used all your attempts in this tournament.' });
+      e.attempts++;
+      const sess = { id: nextSession++, user, category: t.category.slug, status: 'active', endReason: null, bank: CFG.initial, issuedAt: now(), qid: null, order: [], score: 0, streak: 0, best: 0, correct: 0, wrong: 0, xpAwarded: 0, pointsAwarded: 0, asked: new Set(), tournament: t, deadline: t.endsAt };
+      issue(sess);
+      sessions.set(sess.id, sess);
+      return json(res, 201, { data: state(sess) });
     }
   }
 

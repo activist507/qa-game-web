@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Backdrop } from '../components/Backdrop';
@@ -14,19 +14,23 @@ export default function ResultsPage() {
   const session = useGame((s) => s.session);
   const user = useAuth((s) => s.user);
   const refresh = useAuth((s) => s.refresh);
+  // Set when we are leaving on purpose, so clearing the round does not trigger the "no round" redirect.
+  const leaving = useRef(false);
 
   // The round just paid out, so pull the new XP, level and points.
   useEffect(() => {
     refresh();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!session || session.status !== 'finished') return <Navigate to="/" replace />;
+  if (!session || session.status !== 'finished') return leaving.current ? <Backdrop /> : <Navigate to="/" replace />;
 
   const answered = session.correct_count + session.wrong_count;
   const accuracy = answered ? Math.round((session.correct_count / answered) * 100) : 0;
   const level = user?.level ?? 1;
   const progress = levelProgress(user?.xp ?? 0, level);
   const rank = rankFor(level);
+
+  const tournamentId = session.tournament_id;
 
   async function playAgain() {
     const category = session!.category;
@@ -61,8 +65,9 @@ export default function ResultsPage() {
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <span className="rounded-full border border-violet/40 bg-violet/12 px-4 py-1.5 font-mono text-sm tabular-nums">+{session.xp_awarded.toLocaleString()} XP</span>
-          <span className="rounded-full border border-cyan/40 bg-cyan/10 px-4 py-1.5 font-mono text-sm tabular-nums">+{session.points_awarded.toLocaleString()} points</span>
+          {tournamentId === undefined && <span className="rounded-full border border-cyan/40 bg-cyan/10 px-4 py-1.5 font-mono text-sm tabular-nums">+{session.points_awarded.toLocaleString()} points</span>}
         </div>
+        {tournamentId !== undefined && <p className="mt-3 text-center text-sm text-mute">Your best attempt counts. Prize points are paid when the tournament closes.</p>}
 
         <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {stats.map((s) => (
@@ -94,9 +99,22 @@ export default function ResultsPage() {
         </section>
 
         <div className="mt-8 grid gap-3 sm:grid-cols-2">
-          <button onClick={playAgain} className="btn btn-primary">
-            Play again
-          </button>
+          {tournamentId !== undefined ? (
+            <button
+              onClick={() => {
+                leaving.current = true;
+                useGame.getState().reset();
+                nav(`/tournaments/${tournamentId}`, { replace: true });
+              }}
+              className="btn btn-primary"
+            >
+              Back to tournament
+            </button>
+          ) : (
+            <button onClick={playAgain} className="btn btn-primary">
+              Play again
+            </button>
+          )}
           <button
             onClick={() => {
               useGame.getState().reset();

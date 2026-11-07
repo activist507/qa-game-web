@@ -52,6 +52,7 @@ export interface SessionState {
   question: Question | null;
   xp_awarded: number;
   points_awarded: number;
+  tournament_id?: number;
 }
 
 export interface AnswerResult {
@@ -62,6 +63,49 @@ export interface AnswerResult {
   multiplier: number;
   sudden_death: boolean;
   time_delta_ms: number;
+}
+
+// ---- Tournaments ----
+
+export type TournamentType = 'daily' | 'weekly' | 'monthly';
+
+export interface TournamentMe {
+  attempts_used: number;
+  attempts_left: number;
+  best_score: number;
+  rank: number | null;
+  prize_points: number;
+}
+
+export interface Tournament {
+  id: number;
+  type: TournamentType;
+  name: string;
+  category: { slug: string; name: string };
+  starts_at: string;
+  ends_at: string;
+  status: 'open' | 'closing' | 'closed';
+  ends_in_ms: number;
+  max_attempts: number;
+  prize_pool: number;
+  /** Prizes for 1st, 2nd and 3rd when the board is full. */
+  prizes: number[];
+  entrants: number;
+  me: TournamentMe | null;
+}
+
+export interface LeaderboardRow {
+  rank: number;
+  user_id: number;
+  username: string;
+  level: number;
+  best_score: number;
+  best_correct: number;
+  prize_points: number;
+}
+
+export interface TournamentDetail extends Tournament {
+  leaderboard: LeaderboardRow[];
 }
 
 // ---- Duels ----

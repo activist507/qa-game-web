@@ -92,3 +92,7 @@ Pages serves `index.html` for unknown paths when there is no `404.html`, so refr
 ## Trying duels with one browser
 
 `npm run mock` starts a fake API. In it, a waiting player gets a bot opponent after 4 seconds, so you can play a whole duel alone. Set `BOT_AFTER_MS=600000` to wait for a second human instead (open a second browser profile), and `DUEL_COUNTDOWN_MS=2000` to shorten the countdown.
+
+## Tournaments in the mock
+
+`npm run mock` serves three open tournaments (daily, weekly, monthly) with a few pretend players on each board, and one finished daily so you can see prizes. Real ones come from the API.

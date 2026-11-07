@@ -1,4 +1,4 @@
-import type { DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
+import type { Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
 
 // VITE_API_BASE is the full API address in production (for example https://api.example.com/api).
 // Empty or unset means "same site", which the dev server proxies to Laravel.
@@ -117,6 +117,11 @@ export const api = {
   answer: (sessionId: number, questionId: number, optionId: number) =>
     request<{ data: AnswerResponse }>('POST', `/sessions/${sessionId}/answer`, { question_id: questionId, option_id: optionId }),
   finish: (sessionId: number) => request<{ data: SessionState }>('POST', `/sessions/${sessionId}/finish`),
+
+  // Tournaments
+  tournaments: () => request<{ data: { open: Tournament[]; closed: Tournament[] } }>('GET', '/tournaments'),
+  tournament: (id: number) => request<{ data: TournamentDetail }>('GET', `/tournaments/${id}`),
+  tournamentPlay: (id: number) => request<{ data: SessionState }>('POST', `/tournaments/${id}/play`),
 
   // 1v1 duels
   duelJoin: (category: string) => request<{ data: DuelSnapshot }>('POST', '/duels/queue', { category }),

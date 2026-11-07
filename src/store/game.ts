@@ -19,6 +19,7 @@ interface GameStore {
   burstSeq: number;
 
   start: (category: string) => Promise<void>;
+  startTournament: (id: number) => Promise<void>;
   resume: () => Promise<SessionState | null>;
   answer: (optionId: number) => Promise<void>;
   quit: () => Promise<void>;
@@ -45,6 +46,21 @@ export const useGame = create<GameStore>((set, get) => ({
       set({ session: data, receivedAt: performance.now(), busy: false });
     } catch (e) {
       // The player already has a round open: carry on with that one.
+      if (e instanceof ApiError && e.code === 'round_in_progress' && e.data?.session) {
+        set({ session: e.data.session as SessionState, receivedAt: performance.now(), busy: false });
+        return;
+      }
+      set({ busy: false });
+      throw e;
+    }
+  },
+
+  startTournament: async (id) => {
+    set({ ...initial, busy: true });
+    try {
+      const { data } = await api.tournamentPlay(id);
+      set({ session: data, receivedAt: performance.now(), busy: false });
+    } catch (e) {
       if (e instanceof ApiError && e.code === 'round_in_progress' && e.data?.session) {
         set({ session: e.data.session as SessionState, receivedAt: performance.now(), busy: false });
         return;

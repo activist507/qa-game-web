@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { Backdrop } from './components/Backdrop';
 import AdminPage from './pages/AdminPage';
 import DuelPage from './pages/DuelPage';
+import TournamentPage from './pages/TournamentPage';
+import TournamentsPage from './pages/TournamentsPage';
 import AuthPage from './pages/AuthPage';
 import GamePage from './pages/GamePage';
 import LobbyPage from './pages/LobbyPage';
@@ -29,6 +31,8 @@ export default function App() {
           <Route path="/" element={<LobbyPage />} />
           <Route path="/play" element={<GamePage />} />
           <Route path="/duel" element={<DuelPage />} />
+          <Route path="/tournaments" element={<TournamentsPage />} />
+          <Route path="/tournaments/:id" element={<TournamentPage />} />
           <Route path="/results" element={<ResultsPage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>
