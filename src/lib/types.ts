@@ -66,6 +66,66 @@ export interface AnswerResult {
   time_delta_ms: number;
 }
 
+// ---- Leaderboard and profiles ----
+
+export type BoardPeriod = 'week' | 'month' | 'all' | 'duels';
+
+export interface BoardEntry {
+  rank: number;
+  user_id: number;
+  username: string;
+  level: number;
+  score: number;
+}
+
+export interface Board {
+  period: BoardPeriod;
+  metric: 'xp' | 'rating';
+  resets_at: string | null;
+  entries: BoardEntry[];
+  me: { rank: number; score: number } | null;
+}
+
+export interface PlayerProfile {
+  username: string;
+  level: number;
+  xp: number;
+  joined_at: string | null;
+  rank_all_time: number | null;
+  rank_this_week: number | null;
+  rounds_played: number;
+  answers: number;
+  accuracy: number | null;
+  best_score: number;
+  best_combo: number;
+  favourite_category: string | null;
+  best_streak_days: number;
+  duels: { rating: number; played: number; won: number; lost: number; drawn: number; win_rate: number | null };
+  badges: { unlocked: number; total: number; items: { key: string; title: string; icon: string }[] };
+}
+
+// ---- Achievements ----
+
+export interface Achievement {
+  key: string;
+  title: string;
+  description: string;
+  icon: string;
+  reward_points: number;
+  target: number;
+  progress: number;
+  unlocked: boolean;
+  unlocked_at: string | null;
+  /** Unlocked, but the player has not been shown it yet. */
+  is_new: boolean;
+}
+
+export interface AchievementsOverview {
+  unlocked: number;
+  total: number;
+  items: Achievement[];
+}
+
 // ---- Daily quests and streak ----
 
 export interface Quest {

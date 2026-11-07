@@ -9,7 +9,10 @@ import TournamentPage from './pages/TournamentPage';
 import TournamentsPage from './pages/TournamentsPage';
 import AuthPage from './pages/AuthPage';
 import GamePage from './pages/GamePage';
+import AchievementsPage from './pages/AchievementsPage';
+import LeaderboardPage from './pages/LeaderboardPage';
 import LobbyPage from './pages/LobbyPage';
+import PlayerPage from './pages/PlayerPage';
 import ResultsPage from './pages/ResultsPage';
 import { useAuth } from './store/auth';
 
@@ -37,6 +40,9 @@ export default function App() {
           <Route path="/duel" element={<DuelPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
           <Route path="/tournaments/:id" element={<TournamentPage />} />
+          <Route path="/achievements" element={<AchievementsPage />} />
+          <Route path="/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/players/:username" element={<PlayerPage />} />
           <Route path="/results" element={<ResultsPage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>

@@ -105,6 +105,100 @@ function finish(s, reason) {
   const u = s.user;
   u.xp += s.xpAwarded; u.points += s.pointsAwarded; u.level = levelFor(u.xp);
   questRound(u, s);
+  evalBadges(u);
+}
+
+// ---------------------------------------------------------------------------
+// Leaderboard and profiles. A few pretend players fill the boards so there is
+// something to look at; real users are mixed in with their real numbers.
+const LB_FAKES = [
+  { username: 'nova_k', level: 9, xp: 4100, week: 410, month: 1300, rating: 1240, w: 12, l: 4 },
+  { username: 'lagos_ace', level: 7, xp: 3600, week: 360, month: 1100, rating: 1180, w: 9, l: 6 },
+  { username: 'mira', level: 11, xp: 5200, week: 250, month: 900, rating: 1310, w: 20, l: 5 },
+  { username: 'zed', level: 4, xp: 1900, week: 300, month: 640, rating: 1020, w: 3, l: 3 },
+  { username: 'tobi', level: 5, xp: 2100, week: 140, month: 420, rating: 990, w: 2, l: 4 },
+  { username: 'hana', level: 2, xp: 700, week: 90, month: 200, rating: 0, w: 0, l: 0 },
+];
+function lbRows(period, me) {
+  const rows = LB_FAKES.map((f, i) => ({ id: -(i + 1), username: f.username, level: f.level, xp: f.xp, week: f.week, month: f.month, rating: f.rating, played: f.w + f.l }));
+  for (const u of users.values()) {
+    const xp = [...sessions.values()].filter((x) => x.user === u && x.status === 'finished' && !x.duel).reduce((a, x) => a + x.xpAwarded, 0);
+    rows.push({ id: u.id, username: u.username, level: u.level, xp: u.xp, week: xp, month: xp, rating: u.duelRating, played: u.won + u.lost + u.drawn });
+  }
+  const key = { week: 'week', month: 'month', all: 'xp', duels: 'rating' }[period];
+  return rows.filter((r) => r[key] > 0 && (period !== 'duels' || r.played > 0)).sort((a, b) => b[key] - a[key] || a.id - b.id).map((r, i) => ({ ...r, rank: i + 1, score: r[key] }));
+}
+function lbRoute(user, path, url) {
+  if (path === '/leaderboard') {
+    const period = url.searchParams.get('period') || 'week';
+    if (!['week', 'month', 'all', 'duels'].includes(period)) return [422, { message: 'Unknown leaderboard.' }];
+    const all = lbRows(period, user);
+    const mine = all.find((r) => r.id === user.id);
+    return [200, { data: { period, metric: period === 'duels' ? 'rating' : 'xp', resets_at: null, entries: all.slice(0, 50).map((r) => ({ rank: r.rank, user_id: r.id, username: r.username, level: r.level, score: r.score })), me: mine ? { rank: mine.rank, score: mine.score } : null } }];
+  }
+  const name = decodeURIComponent(path.split('/')[2]).toLowerCase();
+  const fake = LB_FAKES.find((f) => f.username === name);
+  const real = [...users.values()].find((u) => u.username.toLowerCase() === name);
+  if (!fake && !real) return [404, { message: 'That player does not exist.' }];
+  if (real) evalBadges(real);
+  const rank = (p) => lbRows(p).find((r) => r.username.toLowerCase() === name)?.rank ?? null;
+  const mine = real ? [...sessions.values()].filter((x) => x.user === real && x.status === 'finished') : [];
+  const answers = mine.reduce((a, x) => a + x.correct + x.wrong, 0), right = mine.reduce((a, x) => a + x.correct, 0);
+  const won = fake ? fake.w : real.won, lost = fake ? fake.l : real.lost, drawn = fake ? 0 : real.drawn, played = won + lost + drawn;
+  return [200, { data: {
+    username: fake ? fake.username : real.username, level: fake ? fake.level : real.level, xp: fake ? fake.xp : real.xp, joined_at: '2026-10-12',
+    rank_all_time: rank('all'), rank_this_week: rank('week'),
+    rounds_played: fake ? 42 : mine.length, answers: fake ? 520 : answers, accuracy: fake ? 78 : answers ? Math.round((100 * right) / answers) : null,
+    best_score: fake ? 640 : Math.max(0, ...mine.map((x) => x.score)), best_combo: fake ? 14 : Math.max(0, ...mine.map((x) => x.best)),
+    favourite_category: fake ? 'Football' : mine.length ? 'Crypto' : null, best_streak_days: fake ? 6 : real.streak?.best ?? 0,
+    badges: fake ? { unlocked: 3, total: BADGES.length, items: BADGES.slice(0, 3).map((b) => ({ key: b.key, title: b.title, icon: b.icon })) } : badgesFor(real),
+    duels: { rating: fake ? fake.rating || 1000 : real.duelRating, played, won, lost, drawn, win_rate: played ? Math.round((100 * won) / played) : null },
+  } }];
+}
+
+// ---------------------------------------------------------------------------
+// Achievements (mirrors AchievementService; a shorter list than the real config).
+const BADGES = [
+  { key: 'first_round', title: 'First steps', description: 'Finish your first round.', metric: 'rounds', target: 1, reward: 5, icon: 'play' },
+  { key: 'rounds_10', title: 'Warming up', description: 'Finish 10 rounds.', metric: 'rounds', target: 10, reward: 10, icon: 'play' },
+  { key: 'correct_100', title: 'Sharp mind', description: 'Give 100 right answers.', metric: 'correct', target: 100, reward: 15, icon: 'target' },
+  { key: 'score_300', title: 'On a roll', description: 'Score 300 in one round.', metric: 'best_score', target: 300, reward: 10, icon: 'zap' },
+  { key: 'combo_10', title: 'Hot hands', description: 'Answer 10 in a row correctly.', metric: 'best_combo', target: 10, reward: 10, icon: 'flame' },
+  { key: 'level_5', title: 'Rising', description: 'Reach level 5.', metric: 'level', target: 5, reward: 15, icon: 'trending-up' },
+  { key: 'streak_3', title: 'Habit forming', description: 'Play 3 days in a row.', metric: 'streak', target: 3, reward: 10, icon: 'calendar' },
+  { key: 'duel_win_1', title: 'First blood', description: 'Win a 1v1 duel.', metric: 'duels_won', target: 1, reward: 10, icon: 'swords' },
+  { key: 'tournament_1', title: 'Contender', description: 'Play a tournament round.', metric: 'tournaments', target: 1, reward: 10, icon: 'trophy' },
+  { key: 'quests_10', title: 'Quest taker', description: 'Claim 10 daily quests.', metric: 'quests', target: 10, reward: 20, icon: 'check' },
+];
+function badgeMetrics(u) {
+  const mine = [...sessions.values()].filter((x) => x.user === u && x.status === 'finished' && (x.correct + x.wrong) >= QUEST_MIN_ANSWERS);
+  return {
+    rounds: mine.length, correct: mine.reduce((a, x) => a + x.correct, 0), best_score: Math.max(0, ...mine.map((x) => x.score)),
+    best_combo: Math.max(0, ...mine.map((x) => x.best)), level: u.level, streak: u.streak?.best ?? 0, duels_won: u.won,
+    tournaments: mine.filter((x) => x.tournament).length, quests: (u.quests ?? []).filter((q) => q.claimed).length,
+  };
+}
+function evalBadges(u) {
+  u.badges ??= new Map();
+  const m = badgeMetrics(u);
+  for (const b of BADGES) {
+    if (u.badges.has(b.key) || (m[b.metric] ?? 0) < b.target) continue;
+    u.badges.set(b.key, { at: new Date().toISOString(), seen: false });
+    u.points += b.reward;
+  }
+}
+function badgeOverview(u) {
+  evalBadges(u);
+  const m = badgeMetrics(u);
+  const items = BADGES.map((b) => {
+    const got = u.badges.get(b.key);
+    return { key: b.key, title: b.title, description: b.description, icon: b.icon, reward_points: b.reward, target: b.target, progress: Math.min(b.target, m[b.metric] ?? 0), unlocked: !!got, unlocked_at: got ? got.at : null, is_new: !!got && !got.seen };
+  });
+  return { unlocked: items.filter((i) => i.unlocked).length, total: items.length, items };
+}
+function badgesFor(u) {
+  const got = u ? [...(u.badges ?? new Map())].reverse() : [];
+  return { unlocked: got.length, total: BADGES.length, items: got.map(([key]) => { const b = BADGES.find((x) => x.key === key); return { key, title: b.title, icon: b.icon }; }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +578,22 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (path === '/leaderboard' || path.startsWith('/players/')) {
+    if (!needAuth()) return;
+    const [st, body] = lbRoute(user, path, url);
+    return json(res, st, body);
+  }
+
+  if (path.startsWith('/achievements')) {
+    if (!needAuth()) return;
+    if (req.method === 'GET' && path === '/achievements') return json(res, 200, { data: badgeOverview(user) });
+    if (req.method === 'POST' && path === '/achievements/seen') {
+      for (const v of (user.badges ?? new Map()).values()) v.seen = true;
+      return json(res, 200, { data: { ok: true } });
+    }
+    return json(res, 404, { message: 'Not found.' });
+  }
+
   if (path.startsWith('/quests')) {
     if (!needAuth()) return;
     if (req.method === 'GET' && path === '/quests') return json(res, 200, { data: questOverview(user) });
@@ -493,7 +603,7 @@ const server = http.createServer(async (req, res) => {
       if (!q) return json(res, 404, { message: 'Not found.' });
       if (q.claimed) return json(res, 409, { message: 'You already claimed that reward.', code: 'already_claimed' });
       if (!q.completed) return json(res, 409, { message: 'Finish the quest first.', code: 'quest_not_complete' });
-      q.claimed = true; user.points += q.reward_points;
+      q.claimed = true; user.points += q.reward_points; evalBadges(user);
       let bonus = 0;
       if (questsFor(user).every((x) => x.claimed)) { bonus = QUEST_BONUS; user.points += bonus; }
       return json(res, 200, { data: { reward_points: q.reward_points, bonus_points: bonus, points: user.points, overview: questOverview(user) } });
