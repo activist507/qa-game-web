@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useReducedMotion } from 'framer-motion';
 import { Backdrop } from '../components/Backdrop';
+import { Field } from '../components/Field';
 import { TimerRing } from '../components/TimerRing';
 import { Wordmark } from '../components/Wordmark';
 import { ApiError } from '../lib/api';
@@ -31,34 +32,6 @@ function DemoRing() {
   }, [reduce]);
 
   return <TimerRing ms={ms} flashSeq={flash} flashKind="gain" className="w-[230px] sm:w-[300px] lg:w-[380px]" />;
-}
-
-interface FieldProps {
-  name: string;
-  label: string;
-  type?: string;
-  autoComplete?: string;
-  hint?: string;
-  error?: string;
-}
-
-// Defined at module level so typing never remounts the input.
-function Field({ name, label, type = 'text', autoComplete, hint, error }: FieldProps) {
-  return (
-    <div>
-      <label htmlFor={name} className="mb-1.5 block text-sm font-medium text-mute">
-        {label}
-      </label>
-      <input id={name} name={name} type={type} required autoComplete={autoComplete} className="input" aria-invalid={!!error} aria-describedby={error ? `${name}-err` : undefined} />
-      {error ? (
-        <p id={`${name}-err`} className="mt-1.5 text-sm text-hot">
-          {error}
-        </p>
-      ) : hint ? (
-        <p className="mt-1.5 text-sm text-mute/80">{hint}</p>
-      ) : null}
-    </div>
-  );
 }
 
 type Mode = 'login' | 'register';
@@ -142,6 +115,13 @@ export default function AuthPage() {
             )}
             <Field name="email" label="Email" type="email" autoComplete="email" error={fields.email?.[0]} />
             <Field name="password" label="Password" type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} hint={mode === 'register' ? 'At least 8 characters.' : undefined} error={fields.password?.[0]} />
+            {mode === 'login' && (
+              <p className="text-right text-sm">
+                <Link to="/forgot-password" className="text-cyan underline-offset-4 hover:underline">
+                  Forgot password?
+                </Link>
+              </p>
+            )}
             {mode === 'register' && <Field name="password_confirmation" label="Confirm password" type="password" autoComplete="new-password" error={fields.password_confirmation?.[0]} />}
 
             {error && (

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Play, Swords, Trophy } from 'lucide-react';
+import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, MailCheck, Play, Swords, Trophy } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, levelProgress, rankFor } from '../config';
-import { ApiError } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { useAuth } from '../store/auth';
 import { useCategories } from '../store/categories';
 import { useDuel } from '../store/duel';
@@ -110,6 +110,8 @@ export default function LobbyPage() {
             <p className="text-sm text-mute">points</p>
           </div>
         </section>
+
+        <VerifyBanner />
 
         {resumable && (
           <section className="mt-5 flex flex-col gap-3 rounded-2xl border border-cyan/40 bg-cyan/8 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Round in progress">
@@ -222,5 +224,45 @@ export default function LobbyPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/** Shown until the player has confirmed their email. Also says so right after they click the link. */
+function VerifyBanner() {
+  const user = useAuth((s) => s.user)!;
+  const [params, setParams] = useSearchParams();
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+
+  // Back from the link in the email: pull the fresh profile once, then tidy the address bar.
+  useEffect(() => {
+    if (params.get('verified')) {
+      useAuth.getState().refresh();
+      setParams({}, { replace: true });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (user.email_verified !== false) return null;
+
+  async function resend() {
+    setState('sending');
+    try {
+      await api.resendVerification();
+      setState('sent');
+    } catch {
+      setState('failed');
+    }
+  }
+
+  return (
+    <section className="mt-5 flex flex-col gap-3 rounded-2xl border border-amber/40 bg-amber/8 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Confirm your email">
+      <p>
+        <span className="font-semibold">Confirm your email</span>
+        <span className="text-mute"> to join duels and tournaments. We sent a link to {user.email}.</span>
+      </p>
+      <button onClick={resend} disabled={state === 'sending' || state === 'sent'} className="btn btn-ghost min-h-11 shrink-0">
+        <MailCheck size={16} aria-hidden="true" />
+        {state === 'sent' ? 'Sent, check your inbox' : state === 'sending' ? 'Sending…' : state === 'failed' ? 'Try again' : 'Send it again'}
+      </button>
+    </section>
   );
 }

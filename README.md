@@ -96,3 +96,7 @@ Pages serves `index.html` for unknown paths when there is no `404.html`, so refr
 ## Tournaments in the mock
 
 `npm run mock` serves three open tournaments (daily, weekly, monthly) with a few pretend players on each board, and one finished daily so you can see prizes. Real ones come from the API.
+
+## Accounts in the mock
+
+Emails are not sent by the mock. When you ask for a password reset or a confirmation email, the mock API prints the link in its terminal; open it to try the pages. Set `MOCK_WEB` to the web app's address if it is not `http://localhost:5173`.

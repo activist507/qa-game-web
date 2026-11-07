@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { Backdrop } from './components/Backdrop';
 import AdminPage from './pages/AdminPage';
 import DuelPage from './pages/DuelPage';
+import ForgotPasswordPage from './pages/ForgotPasswordPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import TournamentPage from './pages/TournamentPage';
 import TournamentsPage from './pages/TournamentsPage';
 import AuthPage from './pages/AuthPage';
@@ -27,6 +29,8 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<AuthPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/" element={<LobbyPage />} />
           <Route path="/play" element={<GamePage />} />

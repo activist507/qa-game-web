@@ -7,6 +7,7 @@ export interface User {
   level: number;
   points: number;
   is_admin?: boolean;
+  email_verified?: boolean;
   duel_rating?: number;
   duels_won?: number;
   duels_lost?: number;
