@@ -104,3 +104,7 @@ Emails are not sent by the mock. When you ask for a password reset or a confirma
 ## Daily quests in the mock
 
 The mock gives every player three fixed quests (answer 20, get 15 right, finish 3 rounds) and a play streak. Progress is added when a solo round ends with at least 3 answers, and the first such round of the day starts the streak. The real API picks quests per day and resets them at midnight in `GAME_TIMEZONE`.
+
+## Leaderboard and profiles in the mock
+
+`/leaderboard` has four tabs (this week, this month, all time, duels) and `/players/:username` shows a public profile. The mock adds six pretend players (nova_k, lagos_ace, mira, zed, tobi, hana) so the boards are not empty. Profiles never show an email address.

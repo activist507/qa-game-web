@@ -108,6 +108,52 @@ function finish(s, reason) {
 }
 
 // ---------------------------------------------------------------------------
+// Leaderboard and profiles. A few pretend players fill the boards so there is
+// something to look at; real users are mixed in with their real numbers.
+const LB_FAKES = [
+  { username: 'nova_k', level: 9, xp: 4100, week: 410, month: 1300, rating: 1240, w: 12, l: 4 },
+  { username: 'lagos_ace', level: 7, xp: 3600, week: 360, month: 1100, rating: 1180, w: 9, l: 6 },
+  { username: 'mira', level: 11, xp: 5200, week: 250, month: 900, rating: 1310, w: 20, l: 5 },
+  { username: 'zed', level: 4, xp: 1900, week: 300, month: 640, rating: 1020, w: 3, l: 3 },
+  { username: 'tobi', level: 5, xp: 2100, week: 140, month: 420, rating: 990, w: 2, l: 4 },
+  { username: 'hana', level: 2, xp: 700, week: 90, month: 200, rating: 0, w: 0, l: 0 },
+];
+function lbRows(period, me) {
+  const rows = LB_FAKES.map((f, i) => ({ id: -(i + 1), username: f.username, level: f.level, xp: f.xp, week: f.week, month: f.month, rating: f.rating, played: f.w + f.l }));
+  for (const u of users.values()) {
+    const xp = [...sessions.values()].filter((x) => x.user === u && x.status === 'finished' && !x.duel).reduce((a, x) => a + x.xpAwarded, 0);
+    rows.push({ id: u.id, username: u.username, level: u.level, xp: u.xp, week: xp, month: xp, rating: u.duelRating, played: u.won + u.lost + u.drawn });
+  }
+  const key = { week: 'week', month: 'month', all: 'xp', duels: 'rating' }[period];
+  return rows.filter((r) => r[key] > 0 && (period !== 'duels' || r.played > 0)).sort((a, b) => b[key] - a[key] || a.id - b.id).map((r, i) => ({ ...r, rank: i + 1, score: r[key] }));
+}
+function lbRoute(user, path, url) {
+  if (path === '/leaderboard') {
+    const period = url.searchParams.get('period') || 'week';
+    if (!['week', 'month', 'all', 'duels'].includes(period)) return [422, { message: 'Unknown leaderboard.' }];
+    const all = lbRows(period, user);
+    const mine = all.find((r) => r.id === user.id);
+    return [200, { data: { period, metric: period === 'duels' ? 'rating' : 'xp', resets_at: null, entries: all.slice(0, 50).map((r) => ({ rank: r.rank, user_id: r.id, username: r.username, level: r.level, score: r.score })), me: mine ? { rank: mine.rank, score: mine.score } : null } }];
+  }
+  const name = decodeURIComponent(path.split('/')[2]).toLowerCase();
+  const fake = LB_FAKES.find((f) => f.username === name);
+  const real = [...users.values()].find((u) => u.username.toLowerCase() === name);
+  if (!fake && !real) return [404, { message: 'That player does not exist.' }];
+  const rank = (p) => lbRows(p).find((r) => r.username.toLowerCase() === name)?.rank ?? null;
+  const mine = real ? [...sessions.values()].filter((x) => x.user === real && x.status === 'finished') : [];
+  const answers = mine.reduce((a, x) => a + x.correct + x.wrong, 0), right = mine.reduce((a, x) => a + x.correct, 0);
+  const won = fake ? fake.w : real.won, lost = fake ? fake.l : real.lost, drawn = fake ? 0 : real.drawn, played = won + lost + drawn;
+  return [200, { data: {
+    username: fake ? fake.username : real.username, level: fake ? fake.level : real.level, xp: fake ? fake.xp : real.xp, joined_at: '2026-10-12',
+    rank_all_time: rank('all'), rank_this_week: rank('week'),
+    rounds_played: fake ? 42 : mine.length, answers: fake ? 520 : answers, accuracy: fake ? 78 : answers ? Math.round((100 * right) / answers) : null,
+    best_score: fake ? 640 : Math.max(0, ...mine.map((x) => x.score)), best_combo: fake ? 14 : Math.max(0, ...mine.map((x) => x.best)),
+    favourite_category: fake ? 'Football' : mine.length ? 'Crypto' : null, best_streak_days: fake ? 6 : real.streak?.best ?? 0,
+    duels: { rating: fake ? fake.rating || 1000 : real.duelRating, played, won, lost, drawn, win_rate: played ? Math.round((100 * won) / played) : null },
+  } }];
+}
+
+// ---------------------------------------------------------------------------
 // Daily quests and streak (mirrors QuestService, simplified: one fixed day).
 const QUEST_MIN_ANSWERS = 3, QUEST_BONUS = 25;
 const QUEST_POOL = [
@@ -482,6 +528,12 @@ const server = http.createServer(async (req, res) => {
       if (body.status) q.status = body.status;
       return json(res, 200, { data: adminShape(q) });
     }
+  }
+
+  if (path === '/leaderboard' || path.startsWith('/players/')) {
+    if (!needAuth()) return;
+    const [st, body] = lbRoute(user, path, url);
+    return json(res, st, body);
   }
 
   if (path.startsWith('/quests')) {

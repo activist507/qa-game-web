@@ -66,6 +66,43 @@ export interface AnswerResult {
   time_delta_ms: number;
 }
 
+// ---- Leaderboard and profiles ----
+
+export type BoardPeriod = 'week' | 'month' | 'all' | 'duels';
+
+export interface BoardEntry {
+  rank: number;
+  user_id: number;
+  username: string;
+  level: number;
+  score: number;
+}
+
+export interface Board {
+  period: BoardPeriod;
+  metric: 'xp' | 'rating';
+  resets_at: string | null;
+  entries: BoardEntry[];
+  me: { rank: number; score: number } | null;
+}
+
+export interface PlayerProfile {
+  username: string;
+  level: number;
+  xp: number;
+  joined_at: string | null;
+  rank_all_time: number | null;
+  rank_this_week: number | null;
+  rounds_played: number;
+  answers: number;
+  accuracy: number | null;
+  best_score: number;
+  best_combo: number;
+  favourite_category: string | null;
+  best_streak_days: number;
+  duels: { rating: number; played: number; won: number; lost: number; drawn: number; win_rate: number | null };
+}
+
 // ---- Daily quests and streak ----
 
 export interface Quest {

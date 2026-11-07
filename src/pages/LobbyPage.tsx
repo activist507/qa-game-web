@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, MailCheck, Play, Swords, Trophy } from 'lucide-react';
+import { Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Medal, MailCheck, Play, Swords, Trophy } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
@@ -89,7 +89,11 @@ export default function LobbyPage() {
           <div className="flex items-center gap-4">
             <RankBadge level={user.level} size={64} />
             <div className="min-w-0">
-              <p className="truncate text-xl font-semibold">{user.username}</p>
+              <p className="truncate text-xl font-semibold">
+                <Link to={`/players/${user.username}`} className="hover:underline">
+                  {user.username}
+                </Link>
+              </p>
               <p className="text-sm text-mute">
                 {rank.name}, level {user.level}
               </p>
@@ -224,6 +228,16 @@ export default function LobbyPage() {
             <div className="flex-1">
               <p className="font-semibold">Tournaments</p>
               <p className="text-sm text-mute">Daily, weekly and monthly. Win points.</p>
+            </div>
+          </Link>
+
+          <Link to="/leaderboard" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5 sm:col-span-2">
+            <span className="grid size-11 place-items-center rounded-xl bg-cyan/15 text-cyan">
+              <Medal size={22} aria-hidden="true" />
+            </span>
+            <div className="flex-1">
+              <p className="font-semibold">Leaderboard</p>
+              <p className="text-sm text-mute">See who is climbing this week, this month and of all time.</p>
             </div>
           </Link>
         </div>
