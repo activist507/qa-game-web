@@ -77,7 +77,9 @@ export default function AuthPage() {
       <Backdrop />
       <main className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_460px] lg:gap-16">
         <section className="flex flex-col items-center text-center lg:items-start lg:text-left">
-          <Wordmark className="mb-8 lg:mb-14" />
+          <Link to="/home" aria-label="Back to the home page" className="inline-block mb-8 lg:mb-14">
+            <Wordmark />
+          </Link>
           <DemoRing />
           <h1 className="mt-8 max-w-md text-balance text-3xl font-bold leading-[1.1] tracking-tight sm:text-4xl lg:text-[2.75rem]">Every right answer buys you time.</h1>
           <p className="mt-4 max-w-md text-pretty text-mute">Start each round with 60 seconds. Answer fast, build combos, and climb from Bronze to Diamond.</p>

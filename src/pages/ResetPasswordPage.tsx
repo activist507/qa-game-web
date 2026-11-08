@@ -40,7 +40,9 @@ export default function ResetPasswordPage() {
     <>
       <Backdrop />
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-4 py-8">
-        <Wordmark className="mb-8" />
+        <Link to="/home" aria-label="Back to the home page" className="inline-block mb-8">
+            <Wordmark />
+          </Link>
         <section className="glass p-6 sm:p-8" aria-labelledby="reset-title">
           <h1 id="reset-title" className="text-2xl font-bold tracking-tight">
             Choose a new password
