@@ -8,6 +8,7 @@ import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, levelProgress, rankFor } from '../config';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../store/auth';
+import { SiteFooter } from '../components/SiteFooter';
 import { QuestsPanel } from '../components/QuestsPanel';
 import { useCategories } from '../store/categories';
 import { useDuel } from '../store/duel';
@@ -259,6 +260,7 @@ export default function LobbyPage() {
           </Link>
         </div>
       </div>
+      <SiteFooter />
     </>
   );
 }

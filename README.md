@@ -112,3 +112,7 @@ The mock gives every player three fixed quests (answer 20, get 15 right, finish 
 ## Badges in the mock
 
 `/achievements` lists badges with progress; earned ones come first. The mock has 10 badges (the real API has 21, set in `config/game.php`). Unlocks are checked when a solo round ends and when a quest is claimed, and the results screen shows what that round unlocked.
+
+## Public pages
+
+Visitors who are not signed in see the home page at `/`; signed-in players get the lobby there, and the home page stays reachable at `/home`. `/about` and `/contact` are open to everyone. The home page has a playable time-bank demo (all in the browser) and a live "players online" strip from `GET /api/stats`. Messages from the contact form are listed for admins at `/admin/messages`. Set `VITE_CONTACT_EMAIL` to also show an email address on the contact page. The copy on the home and about pages is plain placeholder text, so edit it to say what you want.

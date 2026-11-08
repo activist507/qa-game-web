@@ -217,6 +217,8 @@ function questsFor(u) {
   return u.quests;
 }
 let nextQuest = 1;
+const contactMessages = [];
+let nextMessage = 1;
 function questRound(u, s) {
   const answers = s.correct + s.wrong;
   if (answers < QUEST_MIN_ANSWERS) return;
@@ -582,6 +584,34 @@ const server = http.createServer(async (req, res) => {
     if (!needAuth()) return;
     const [st, body] = lbRoute(user, path, url);
     return json(res, st, body);
+  }
+
+  // ---- Public pages: live numbers, contact form, admin inbox ----
+  if (req.method === 'GET' && path === '/stats') {
+    const online = [...users.values()].length + 11; // the mock's real users plus pretend visitors
+    return json(res, 200, { data: { players_online: online, players_total: users.size + 128, questions_total: questions.filter((q) => q.status === 'published').length, rounds_played: 2310 + sessions.size } });
+  }
+  if (req.method === 'POST' && path === '/contact') {
+    const b = body || {};
+    const errors = {};
+    if (!b.name || !String(b.name).trim()) errors.name = ['The name field is required.'];
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(b.email || '')) errors.email = ['The email field must be a valid email address.'];
+    if (!b.message || String(b.message).trim().length < 10) errors.message = ['The message field must be at least 10 characters.'];
+    if (Object.keys(errors).length) return json(res, 422, { message: 'The given data was invalid.', errors });
+    if (!b.website) contactMessages.unshift({ id: nextMessage++, name: b.name.trim(), email: b.email, message: b.message.trim(), created_at: new Date().toISOString(), read: false });
+    return json(res, 201, { data: { received: true } });
+  }
+  if (path.startsWith('/admin/messages')) {
+    if (!needAuth()) return;
+    if (!isAdmin(user)) return json(res, 403, { message: "This action is unauthorized." });
+    const mm = path.match(/^\/admin\/messages\/(\d+)\/read$/);
+    if (req.method === 'POST' && mm) {
+      const m = contactMessages.find((x) => x.id === Number(mm[1]));
+      if (!m) return json(res, 404, { message: 'Not found.' });
+      m.read = true;
+      return json(res, 200, { data: m });
+    }
+    if (req.method === 'GET') return json(res, 200, { data: contactMessages.slice(0, 20), meta: { current_page: 1, last_page: 1, total: contactMessages.length }, unread: contactMessages.filter((m) => !m.read).length });
   }
 
   if (path.startsWith('/achievements')) {

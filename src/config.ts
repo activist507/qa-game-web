@@ -7,6 +7,15 @@ export const MAX_BANK_MS = 90_000;
 export const SUDDEN_DEATH_MS = 10_000;
 export const WARN_MS = 20_000;
 
+// The clock rules, mirroring config/game.php. Shown on the home and about pages and used by the demo.
+export const RULES = {
+  startSeconds: 60,
+  bonusSeconds: { easy: 2, medium: 3.5, hard: 5 },
+  penaltySeconds: 3,
+  maxSeconds: 90,
+  doubleUnderSeconds: 10,
+} as const;
+
 export const COLORS = {
   violet: '#8b5cf6',
   cyan: '#22d3ee',

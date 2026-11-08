@@ -1,0 +1,26 @@
+import { Link } from 'react-router-dom';
+import { APP_NAME } from '../config';
+
+/** Small footer shared by the public pages and the lobby. */
+export function SiteFooter() {
+  return (
+    <footer className="mx-auto mt-16 w-full max-w-6xl px-4 pb-10 sm:px-6">
+      <div className="flex flex-col gap-3 border-t border-white/10 pt-6 text-sm text-mute sm:flex-row sm:items-center sm:justify-between">
+        <p>
+          © {new Date().getFullYear()} {APP_NAME}. Points are for fun and have no cash value.
+        </p>
+        <nav aria-label="Footer" className="flex gap-5">
+          <Link to="/about" className="hover:text-ink">
+            About
+          </Link>
+          <Link to="/contact" className="hover:text-ink">
+            Contact
+          </Link>
+          <Link to="/leaderboard" className="hover:text-ink">
+            Leaderboard
+          </Link>
+        </nav>
+      </div>
+    </footer>
+  );
+}
