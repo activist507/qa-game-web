@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Backdrop } from './components/Backdrop';
+import AboutPage from './pages/AboutPage';
+import AdminMessagesPage from './pages/AdminMessagesPage';
 import AdminPage from './pages/AdminPage';
+import ContactPage from './pages/ContactPage';
+import HomePage from './pages/HomePage';
 import DuelPage from './pages/DuelPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
@@ -23,6 +27,13 @@ function RequireAuth() {
   return <Outlet />;
 }
 
+/** Visitors land on the home page; signed-in players go straight to the lobby. */
+function Root() {
+  const status = useAuth((s) => s.status);
+  if (status === 'loading') return <Backdrop />;
+  return status === 'in' ? <LobbyPage /> : <HomePage />;
+}
+
 export default function App() {
   useEffect(() => {
     useAuth.getState().init();
@@ -31,11 +42,14 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/" element={<Root />} />
+        <Route path="/home" element={<HomePage />} />
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/contact" element={<ContactPage />} />
         <Route path="/login" element={<AuthPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequireAuth />}>
-          <Route path="/" element={<LobbyPage />} />
           <Route path="/play" element={<GamePage />} />
           <Route path="/duel" element={<DuelPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
@@ -45,6 +59,7 @@ export default function App() {
           <Route path="/players/:username" element={<PlayerPage />} />
           <Route path="/results" element={<ResultsPage />} />
           <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/messages" element={<AdminMessagesPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

@@ -254,6 +254,9 @@ function Review() {
             <ArrowLeft size={16} aria-hidden="true" /> Lobby
           </Link>
           <h1 className="text-xl font-bold tracking-tight">Question review</h1>
+          <Link to="/admin/messages" className="btn btn-ghost min-h-10 px-3 text-sm">
+            Messages
+          </Link>
         </header>
 
         {/* Counts per category */}

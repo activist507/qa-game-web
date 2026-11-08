@@ -104,6 +104,38 @@ export interface PlayerProfile {
   badges: { unlocked: number; total: number; items: { key: string; title: string; icon: string }[] };
 }
 
+// ---- Public pages ----
+
+export interface PublicStats {
+  players_online: number;
+  players_total: number;
+  questions_total: number;
+  rounds_played: number;
+}
+
+export interface ContactPayload {
+  name: string;
+  email: string;
+  message: string;
+  /** Honeypot: stays empty for real visitors. */
+  website: string;
+}
+
+export interface AdminContactMessage {
+  id: number;
+  name: string;
+  email: string;
+  message: string;
+  created_at: string | null;
+  read: boolean;
+}
+
+export interface AdminMessages {
+  data: AdminContactMessage[];
+  meta: { current_page: number; last_page: number; total: number };
+  unread: number;
+}
+
 // ---- Achievements ----
 
 export interface Achievement {

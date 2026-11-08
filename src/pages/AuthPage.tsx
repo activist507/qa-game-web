@@ -39,7 +39,7 @@ type Mode = 'login' | 'register';
 export default function AuthPage() {
   const status = useAuth((s) => s.status);
   const { login, register } = useAuth.getState();
-  const [mode, setMode] = useState<Mode>('register');
+  const [mode, setMode] = useState<Mode>(new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string[]>>({});
