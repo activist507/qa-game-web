@@ -14,7 +14,7 @@ const WAYS = [
 ] as const;
 
 export default function HomePage() {
-  const signedIn = useAuth((s) => s.status === 'in');
+  const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
 
   return (
     <PublicLayout>
@@ -26,8 +26,8 @@ export default function HomePage() {
             {APP_NAME} is a quiz game where the clock is your score. Answer fast, bank seconds, and see how long you can last. It is free to play, and you can earn points as you go.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link to={signedIn ? '/' : '/login'} className="btn btn-primary">
-              {signedIn ? 'Open lobby' : 'Play free'}
+            <Link to="/lobby" className="btn btn-primary">
+              {wallet ? 'Open lobby' : 'Play solo'}
             </Link>
             <Link to="/about" className="btn btn-ghost">
               How it works
@@ -76,8 +76,8 @@ export default function HomePage() {
       <section className="mx-auto mt-20 w-full max-w-6xl px-4 text-center sm:px-6">
         <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Ready for your first round?</h2>
         <p className="mx-auto mt-3 max-w-xl text-mute">Create an account in under a minute. There is nothing to pay, and points have no cash value.</p>
-        <Link to={signedIn ? '/' : '/login'} className="btn btn-primary mt-7">
-          {signedIn ? 'Open lobby' : 'Create your account'}
+        <Link to={wallet ? '/lobby' : '/login'} className="btn btn-primary mt-7">
+          {wallet ? 'Open lobby' : 'Connect your wallet'}
         </Link>
       </section>
     </PublicLayout>

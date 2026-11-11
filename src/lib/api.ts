@@ -72,14 +72,6 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return json as T;
 }
 
-export interface RegisterPayload {
-  name: string;
-  username: string;
-  email: string;
-  password: string;
-  password_confirmation: string;
-}
-
 interface AuthResponse {
   user: User;
   token: string;
@@ -107,12 +99,10 @@ export interface AdminQuestionPatch {
 }
 
 export const api = {
-  register: (p: RegisterPayload) => request<AuthResponse>('POST', '/auth/register', p),
-  login: (email: string, password: string) => request<AuthResponse>('POST', '/auth/login', { email, password }),
+  guest: () => request<AuthResponse>('POST', '/auth/guest'),
+  walletNonce: (address: string) => request<{ nonce: string; message: string }>('POST', '/auth/wallet/nonce', { address }),
+  walletVerify: (p: { address: string; nonce: string; signature: string }) => request<AuthResponse>('POST', '/auth/wallet/verify', p),
   logout: () => request<{ message: string }>('POST', '/auth/logout'),
-  forgotPassword: (email: string) => request<{ message: string }>('POST', '/auth/forgot-password', { email }),
-  resetPassword: (p: { token: string; email: string; password: string; password_confirmation: string }) => request<{ message: string }>('POST', '/auth/reset-password', p),
-  resendVerification: () => request<{ message: string }>('POST', '/auth/email/resend'),
   me: () => request<{ data: User }>('GET', '/me'),
   categories: () => request<{ data: Category[] }>('GET', '/categories'),
   startSession: (category: string) => request<{ data: SessionState }>('POST', '/sessions/start', { category }),

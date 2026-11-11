@@ -9,7 +9,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) => `rounded-lg px-2 py-2
 
 /** Header and footer for pages anyone can open: home, about and contact. */
 export function PublicLayout({ children }: { children: ReactNode }) {
-  const signedIn = useAuth((s) => s.status === 'in');
+  const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
 
   return (
     <>
@@ -25,20 +25,18 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           <NavLink to="/contact" className={linkClass}>
             Contact
           </NavLink>
-          {signedIn ? (
-            <Link to="/" className="btn btn-primary ml-1 min-h-10 px-4 text-sm">
+          <Link to="/lobby" className="btn btn-ghost ml-1 hidden min-h-10 px-4 text-sm sm:inline-flex">
+            Play solo
+          </Link>
+          {wallet ? (
+            <Link to="/lobby" className="btn btn-primary min-h-10 px-4 text-sm">
               <span className="sm:hidden">Lobby</span>
               <span className="hidden sm:inline">Open lobby</span>
             </Link>
           ) : (
-            <>
-              <Link to="/login?mode=login" className="btn btn-ghost ml-1 hidden min-h-10 px-4 text-sm sm:inline-flex">
-                Sign in
-              </Link>
-              <Link to="/login" className="btn btn-primary min-h-10 px-4 text-sm">
-                Play free
-              </Link>
-            </>
+            <Link to="/login" className="btn btn-primary min-h-10 px-4 text-sm">
+              Connect wallet
+            </Link>
           )}
         </nav>
       </header>

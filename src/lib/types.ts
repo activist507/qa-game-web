@@ -2,7 +2,9 @@ export interface User {
   id: number;
   name: string;
   username: string;
-  email: string;
+  email: string | null;
+  wallet_address: string | null;
+  is_guest: boolean;
   xp: number;
   level: number;
   points: number;
