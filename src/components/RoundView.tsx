@@ -87,7 +87,7 @@ export function RoundView({ session, receivedAt, lastResult, busy, pendingOption
 
   const answer = onAnswer;
   const active = session.status === 'active';
-  const ms = useCountdown(session.time_remaining_ms, receivedAt, active);
+  const ms = useCountdown(session.time_remaining_ms, receivedAt, active, pendingOptionId !== null);
   const question = session.question;
   const urgent = active && ms > 0 && ms <= SUDDEN_DEATH_MS;
 
