@@ -1,5 +1,5 @@
 // Placeholder product name: change it here and it updates everywhere.
-export const APP_NAME = 'QuizRush';
+export const APP_NAME = 'wikkiRush';
 
 // These mirror config/game.php on the server. They only drive visuals;
 // the server decides every real outcome.
