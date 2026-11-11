@@ -60,8 +60,8 @@ export default function AboutPage() {
             <Link to="/contact" className="btn btn-primary">
               Contact us
             </Link>
-            <Link to="/login" className="btn btn-ghost">
-              Play free
+            <Link to="/lobby" className="btn btn-ghost">
+              Play solo
             </Link>
           </div>
         </section>

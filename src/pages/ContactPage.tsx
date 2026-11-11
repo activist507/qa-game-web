@@ -55,7 +55,7 @@ export default function ContactPage() {
               <label htmlFor="name" className="mb-1.5 block text-sm font-medium text-mute">
                 Your name
               </label>
-              <input id="name" name="name" required maxLength={100} autoComplete="name" defaultValue={user?.name ?? ''} className="input" aria-invalid={!!fields.name} aria-describedby={fields.name ? 'name-err' : undefined} />
+              <input id="name" name="name" required maxLength={100} autoComplete="name" defaultValue={user && !user.is_guest ? user.name : ''} className="input" aria-invalid={!!fields.name} aria-describedby={fields.name ? 'name-err' : undefined} />
               {fields.name && (
                 <p id="name-err" className="mt-1.5 text-sm text-hot">
                   {fields.name}

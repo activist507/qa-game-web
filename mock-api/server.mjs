@@ -5,6 +5,7 @@
 //   npm run mock                       (listens on :8787)
 //   VITE_API_TARGET=http://localhost:8787 npm run dev
 import http from 'node:http';
+import nacl from 'tweetnacl';
 import { readFileSync } from 'node:fs';
 
 const PORT = process.env.PORT || 8787;
@@ -42,7 +43,15 @@ for (const c of categories) {
 questions.find((q) => q.body.startsWith('What is the capital city of Nigeria')).explanation = 'Abuja became the capital in 1991, replacing Lagos.';
 
 const WEB = process.env.MOCK_WEB || 'http://localhost:5173';
-const users = new Map(); // email -> user
+const users = new Map(); // key -> user
+const nonces = new Map();
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function b58decode(str) {
+  let n = 0n; for (const ch of str) { const v = B58.indexOf(ch); if (v < 0) throw new Error('bad'); n = n * 58n + BigInt(v); }
+  const out = []; while (n > 0n) { out.unshift(Number(n & 255n)); n >>= 8n; }
+  for (const ch of str) { if (ch === '1') out.unshift(0); else break; }
+  return new Uint8Array(out);
+}
 const tokens = new Map(); // token -> user
 const sessions = new Map();
 let nextUser = 1;
@@ -54,7 +63,7 @@ const json = (res, status, body) => {
   res.end(JSON.stringify(body));
 };
 const isAdmin = (u) => u.username === 'admin'; // in this mock, a player named "admin" is an admin
-const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email, xp: u.xp, level: u.level, points: u.points, is_admin: isAdmin(u), email_verified: u.verified === true, duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
+const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email ?? null, wallet_address: u.wallet ?? null, is_guest: u.guest === true, xp: u.xp, level: u.level, points: u.points, is_admin: isAdmin(u), duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
 const levelFor = (xp) => 1 + Math.floor(Math.sqrt(xp / 100));
 const multiplierFor = (streak) => Math.min(CFG.maxMult, 1 + Math.floor(streak / CFG.comboStep));
 const remaining = (s) => Math.min(s.bank - (now() - s.issuedAt), s.deadline ? s.deadline - now() : Infinity);
@@ -469,52 +478,36 @@ const server = http.createServer(async (req, res) => {
   const invalid = (errors) => json(res, 422, { message: 'The given data was invalid.', errors });
   const mk = (u) => { const t = 'mock_' + Math.random().toString(36).slice(2); tokens.set(t, u); return t; };
 
-  if (req.method === 'POST' && path === '/auth/register') {
-    const errors = {};
-    const username = String(body.username || '').toLowerCase();
-    if (!body.name) errors.name = ['The name field is required.'];
-    if (!/^[a-z0-9_-]{3,20}$/.test(username)) errors.username = ['The username must be 3 to 20 letters, numbers, dashes or underscores.'];
-    else if ([...users.values()].some((u) => u.username === username)) errors.username = ['The username has already been taken.'];
-    if (!/^\S+@\S+\.\S+$/.test(body.email || '')) errors.email = ['The email field must be a valid email address.'];
-    else if (users.has(body.email)) errors.email = ['The email has already been taken.'];
-    if (String(body.password || '').length < 8) errors.password = ['The password field must be at least 8 characters.'];
-    else if (body.password !== body.password_confirmation) errors.password = ['The password field confirmation does not match.'];
-    if (Object.keys(errors).length) return invalid(errors);
-    const u = { id: nextUser++, name: body.name, username, email: body.email, password: body.password, xp: 0, level: 1, points: 0, verified: false, duelRating: 1000, won: 0, lost: 0, drawn: 0 };
-    users.set(u.email, u);
+  // Wallet login, same contract as the Laravel API: guest, nonce, verify.
+  if (req.method === 'POST' && path === '/auth/guest') {
+    const id = nextUser++;
+    const u = { id, name: 'Guest', username: 'guest_' + id, email: null, wallet: null, guest: true, xp: 0, level: 1, points: 0, duelRating: 1000, won: 0, lost: 0, drawn: 0 };
+    users.set('guest:' + id, u);
     return json(res, 201, { user: publicUser(u), token: mk(u) });
   }
-  if (req.method === 'POST' && path === '/auth/login') {
-    const u = users.get(body.email);
-    if (!u || u.password !== body.password) return invalid({ email: ['These credentials do not match our records.'] });
+  if (req.method === 'POST' && path === '/auth/wallet/nonce') {
+    const addr = String(body.address || '');
+    let ok = false; try { ok = b58decode(addr).length === 32; } catch {}
+    if (!ok) return invalid({ address: ['That is not a valid Solana wallet address.'] });
+    const nonce = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    const message = `wikkiRush sign-in\n\nWallet: ${addr}\nNonce: ${nonce}\n\nSigning is free and does not move any funds.`;
+    nonces.set(nonce, { addr, message });
+    return json(res, 200, { nonce, message });
+  }
+  if (req.method === 'POST' && path === '/auth/wallet/verify') {
+    const n = nonces.get(body.nonce); nonces.delete(body.nonce);
+    if (!n || n.addr !== body.address) return invalid({ nonce: ['This sign-in request expired. Try connecting again.'] });
+    const sig = Buffer.from(String(body.signature || ''), 'base64');
+    if (!nacl.sign.detached.verify(new TextEncoder().encode(n.message), new Uint8Array(sig), b58decode(body.address))) return invalid({ signature: ['The signature did not match this wallet.'] });
+    let u = [...users.values()].find((x) => x.wallet === body.address);
+    if (!u && user && user.guest) { u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); }
+    if (!u) {
+      u = { id: nextUser++, name: body.address.slice(0, 4) + '…' + body.address.slice(-4), username: body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7), email: null, wallet: body.address, guest: false, xp: 0, level: 1, points: 0, duelRating: 1000, won: 0, lost: 0, drawn: 0 };
+      users.set(body.address, u);
+    }
     return json(res, 200, { user: publicUser(u), token: mk(u) });
   }
-  // Account emails are only printed to this console. Use the link to try the pages.
-  if (req.method === 'POST' && path === '/auth/forgot-password') {
-    const u = users.get(body.email);
-    if (u) { u.resetToken = Math.random().toString(36).slice(2); console.log(`[mock] password reset link: ${WEB}/reset-password?token=${u.resetToken}&email=${encodeURIComponent(u.email)}`); }
-    return json(res, 200, { message: 'If that email has an account, a reset link is on its way.' });
-  }
-  if (req.method === 'POST' && path === '/auth/reset-password') {
-    const u = users.get(body.email);
-    if (!u || !u.resetToken || u.resetToken !== body.token) return invalid({ email: ['This reset link is invalid or has expired. Ask for a new one.'] });
-    if (!body.password || body.password.length < 8) return invalid({ password: ['The password field must be at least 8 characters.'] });
-    if (body.password !== body.password_confirmation) return invalid({ password: ['The password field confirmation does not match.'] });
-    u.password = body.password; u.resetToken = null;
-    for (const [t, tu] of tokens) if (tu === u) tokens.delete(t);
-    return json(res, 200, { message: 'Password changed. You can sign in now.' });
-  }
-  if (req.method === 'POST' && path === '/auth/email/resend') {
-    if (!needAuth()) return;
-    console.log(`[mock] confirm email link: http://localhost:8787/api/auth/verify-email/${user.id}`);
-    return json(res, 200, { message: 'Confirmation email sent. Check your inbox.' });
-  }
-  const vm = path.match(/^\/auth\/verify-email\/(\d+)$/);
-  if (req.method === 'GET' && vm) {
-    const u = [...users.values()].find((x) => x.id === Number(vm[1]));
-    if (u) u.verified = true;
-    res.writeHead(302, { Location: `${WEB}/?verified=1` }); return res.end();
-  }
+  const walletOnly = () => { if (user && user.guest) { json(res, 403, { error: 'wallet_required', message: 'Connect your wallet to play duels and tournaments.' }); return false; } return true; };
   if (req.method === 'POST' && path === '/auth/logout') {
     if (!needAuth()) return;
     return json(res, 200, { message: 'Logged out.' });
@@ -655,6 +648,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { data: { ...tSummary(t, user), leaderboard: rows.slice(0, 25).map((r, i) => ({ rank: i + 1, user_id: r.e ? r.e.user.id : -(i + 1), username: r.username, level: r.level, best_score: r.best, best_correct: r.correct, prize_points: prizeFor(t, i, rows.length) })) } });
     }
     if (req.method === 'POST' && tm[2] === 'play') {
+      if (!walletOnly()) return;
       if (t.settled || now() >= t.endsAt) return json(res, 409, { error: 'tournament_not_open', message: 'This tournament is not open.' });
       if (activeDuelOf(user)) return json(res, 409, { error: 'duel_in_progress', message: 'Finish your duel before starting a solo round.' });
       const open = [...sessions.values()].find((x) => x.user === user && x.status === 'active');
@@ -677,6 +671,7 @@ const server = http.createServer(async (req, res) => {
     if (!needAuth()) return;
 
     if (req.method === 'POST' && path === '/duels/queue') {
+      if (!walletOnly()) return;
       const cat = categories.find((c) => c.slug === body.category);
       if (!cat) return json(res, 422, { error: 'unknown_category', message: 'That category does not exist.' });
       if (activeDuelOf(user)) return json(res, 409, { error: 'duel_in_progress', message: 'You are already in a duel.' });
