@@ -1,12 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useReducedMotion } from 'framer-motion';
 import { Backdrop } from '../components/Backdrop';
-import { Field } from '../components/Field';
+import { ConnectWallet } from '../components/ConnectWallet';
 import { TimerRing } from '../components/TimerRing';
 import { Wordmark } from '../components/Wordmark';
-import { ApiError } from '../lib/api';
-import { useAuth } from '../store/auth';
 
 /** A looping demo of the time bank: it drains, then a right answer adds two seconds. */
 function DemoRing() {
@@ -34,43 +32,9 @@ function DemoRing() {
   return <TimerRing ms={ms} flashSeq={flash} flashKind="gain" className="w-[230px] sm:w-[300px] lg:w-[380px]" />;
 }
 
-type Mode = 'login' | 'register';
-
+/** Connecting a wallet is the only way to sign in. It unlocks 1v1 duels and tournaments. */
 export default function AuthPage() {
-  const status = useAuth((s) => s.status);
-  const { login, register } = useAuth.getState();
-  const [mode, setMode] = useState<Mode>(new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [fields, setFields] = useState<Record<string, string[]>>({});
-
-  if (status === 'in') return <Navigate to="/" replace />;
-
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    setBusy(true);
-    setError(null);
-    setFields({});
-    try {
-      if (mode === 'login') await login(data.email, data.password);
-      else
-        await register({
-          name: data.name,
-          username: data.username,
-          email: data.email,
-          password: data.password,
-          password_confirmation: data.password_confirmation,
-        });
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setFields(err.fieldErrors);
-        setError(Object.keys(err.fieldErrors).length ? null : err.message);
-      } else setError('Something went wrong. Try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const nav = useNavigate();
 
   return (
     <>
@@ -86,56 +50,14 @@ export default function AuthPage() {
         </section>
 
         <section className="glass p-6 sm:p-8" aria-labelledby="auth-title">
-          <div className="mb-6 grid grid-cols-2 rounded-xl bg-white/5 p-1" role="tablist" aria-label="Account">
-            {(['register', 'login'] as const).map((m) => (
-              <button
-                key={m}
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => {
-                  setMode(m);
-                  setError(null);
-                  setFields({});
-                }}
-                className={`min-h-10 rounded-lg text-sm font-semibold transition-colors ${mode === m ? 'bg-white/12 text-ink' : 'text-mute hover:text-ink'}`}
-              >
-                {m === 'register' ? 'Create account' : 'Sign in'}
-              </button>
-            ))}
-          </div>
-
-          <h2 id="auth-title" className="sr-only">
-            {mode === 'register' ? 'Create account' : 'Sign in'}
+          <h2 id="auth-title" className="text-xl font-semibold">
+            Connect your wallet
           </h2>
-
-          <form key={mode} onSubmit={submit} className="space-y-4">
-            {mode === 'register' && (
-              <>
-                <Field name="name" label="Name" autoComplete="name" error={fields.name?.[0]} />
-                <Field name="username" label="Username" autoComplete="username" hint="3 to 20 letters, numbers, dashes or underscores." error={fields.username?.[0]} />
-              </>
-            )}
-            <Field name="email" label="Email" type="email" autoComplete="email" error={fields.email?.[0]} />
-            <Field name="password" label="Password" type="password" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} hint={mode === 'register' ? 'At least 8 characters.' : undefined} error={fields.password?.[0]} />
-            {mode === 'login' && (
-              <p className="text-right text-sm">
-                <Link to="/forgot-password" className="text-cyan underline-offset-4 hover:underline">
-                  Forgot password?
-                </Link>
-              </p>
-            )}
-            {mode === 'register' && <Field name="password_confirmation" label="Confirm password" type="password" autoComplete="new-password" error={fields.password_confirmation?.[0]} />}
-
-            {error && (
-              <p role="alert" className="rounded-lg border border-hot/40 bg-hot/10 px-3 py-2 text-sm text-hot">
-                {error}
-              </p>
-            )}
-
-            <button type="submit" className="btn btn-primary w-full" disabled={busy}>
-              {busy ? 'One moment…' : mode === 'register' ? 'Create account' : 'Sign in'}
-            </button>
-          </form>
+          <p className="mb-5 mt-2 text-sm text-mute">Your wallet is your account. Connect it to play 1v1 duels and tournaments. No email or password needed.</p>
+          <ConnectWallet onConnected={() => nav('/lobby')} />
+          <Link to="/lobby" className="btn btn-ghost mt-5 w-full">
+            Play solo without a wallet
+          </Link>
         </section>
       </main>
     </>

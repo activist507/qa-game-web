@@ -7,8 +7,6 @@ import AdminPage from './pages/AdminPage';
 import ContactPage from './pages/ContactPage';
 import HomePage from './pages/HomePage';
 import DuelPage from './pages/DuelPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import ResetPasswordPage from './pages/ResetPasswordPage';
 import TournamentPage from './pages/TournamentPage';
 import TournamentsPage from './pages/TournamentsPage';
 import AuthPage from './pages/AuthPage';
@@ -23,15 +21,17 @@ import { useAuth } from './store/auth';
 function RequireAuth() {
   const status = useAuth((s) => s.status);
   if (status === 'loading') return <Backdrop />;
-  if (status === 'out') return <Navigate to="/login" replace />;
+  // Everyone is at least a guest, so "out" only means the API could not be reached.
+  if (status === 'out') return <Navigate to="/home" replace />;
   return <Outlet />;
 }
 
-/** Visitors land on the home page; signed-in players go straight to the lobby. */
+/** Visitors land on the home page; players with a connected wallet go straight to the lobby. */
 function Root() {
   const status = useAuth((s) => s.status);
+  const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
   if (status === 'loading') return <Backdrop />;
-  return status === 'in' ? <LobbyPage /> : <HomePage />;
+  return wallet ? <LobbyPage /> : <HomePage />;
 }
 
 export default function App() {
@@ -47,9 +47,8 @@ export default function App() {
         <Route path="/about" element={<AboutPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/login" element={<AuthPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequireAuth />}>
+          <Route path="/lobby" element={<LobbyPage />} />
           <Route path="/play" element={<GamePage />} />
           <Route path="/duel" element={<DuelPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />

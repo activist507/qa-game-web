@@ -1,52 +1,73 @@
 import { create } from 'zustand';
-import { api, getToken, setToken, setUnauthorizedHandler, type RegisterPayload } from '../lib/api';
+import { api, getToken, setToken, setUnauthorizedHandler } from '../lib/api';
+import { proveOwnership } from '../lib/wallet';
+import type { Wallet } from '@wallet-standard/base';
 import type { User } from '../lib/types';
 import { useGame } from './game';
 
 interface AuthStore {
   status: 'loading' | 'in' | 'out';
   user: User | null;
+  /** True once a wallet is connected. Guests can play solo only. */
+  hasWallet: () => boolean;
   init: () => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
-  register: (payload: RegisterPayload) => Promise<void>;
-  logout: () => Promise<void>;
+  connectWallet: (wallet: Wallet) => Promise<void>;
+  disconnect: () => Promise<void>;
   refresh: () => Promise<void>;
   clear: () => void;
+}
+
+async function startGuest(): Promise<User> {
+  const res = await api.guest();
+  setToken(res.token);
+  return res.user;
 }
 
 export const useAuth = create<AuthStore>((set, get) => ({
   status: 'loading',
   user: null,
 
+  hasWallet: () => !!get().user && !get().user!.is_guest,
+
+  // No sign-up: everyone starts as a guest who can play solo straight away.
   init: async () => {
-    if (!getToken()) return set({ status: 'out', user: null });
     try {
-      const { data } = await api.me();
-      set({ status: 'in', user: data });
+      if (getToken()) {
+        try {
+          const { data } = await api.me();
+          return set({ status: 'in', user: data });
+        } catch {
+          setToken(null);
+        }
+      }
+      set({ status: 'in', user: await startGuest() });
     } catch {
-      get().clear();
+      set({ status: 'out', user: null });
     }
   },
 
-  login: async (email, password) => {
-    const res = await api.login(email, password);
+  connectWallet: async (wallet) => {
+    const proof = await proveOwnership(wallet);
+    // The guest token (if any) rides along, so solo progress follows the player to their wallet.
+    const res = await api.walletVerify(proof);
     setToken(res.token);
     set({ status: 'in', user: res.user });
   },
 
-  register: async (payload) => {
-    const res = await api.register(payload);
-    setToken(res.token);
-    set({ status: 'in', user: res.user });
-  },
-
-  logout: async () => {
+  disconnect: async () => {
     try {
       await api.logout();
     } catch {
       /* the token is dropped locally either way */
     }
-    get().clear();
+    // Straight to a fresh guest, without a moment of "signed out" that would bounce the page.
+    setToken(null);
+    useGame.getState().reset();
+    try {
+      set({ status: 'in', user: await startGuest() });
+    } catch {
+      get().clear();
+    }
   },
 
   refresh: async () => {
@@ -65,5 +86,8 @@ export const useAuth = create<AuthStore>((set, get) => ({
   },
 }));
 
-// Any 401 from the API means the token is no longer good.
-setUnauthorizedHandler(() => useAuth.getState().clear());
+// A 401 means the token is no longer good: start over as a guest.
+setUnauthorizedHandler(() => {
+  useAuth.getState().clear();
+  useAuth.getState().init();
+});

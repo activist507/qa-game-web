@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Award, Bitcoin, ClipboardCheck, Globe, Goal, LogOut, Medal, MailCheck, Play, Swords, Trophy } from 'lucide-react';
+import { Award, Bitcoin, ClipboardCheck, Globe, Goal, Lock, LogOut, Medal, Play, Swords, Trophy, Wallet } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
+import { ConnectWallet } from '../components/ConnectWallet';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, levelProgress, rankFor } from '../config';
@@ -22,7 +23,9 @@ export default function LobbyPage() {
   const nav = useNavigate();
   const user = useAuth((s) => s.user)!;
   const refresh = useAuth((s) => s.refresh);
-  const logout = useAuth((s) => s.logout);
+  const disconnect = useAuth((s) => s.disconnect);
+  const guest = user.is_guest;
+  const [connecting, setConnecting] = useState(false);
   const badges = useAchievements((s) => s.overview);
   const newBadges = badges ? badges.items.filter((b) => b.is_new).length : 0;
   const { start, resume } = useGame.getState();
@@ -82,10 +85,22 @@ export default function LobbyPage() {
                 <span className="hidden sm:inline">Review questions</span>
               </Link>
             )}
-            <button onClick={logout} className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Sign out">
-              <LogOut size={16} aria-hidden="true" />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
+            {guest ? (
+              <button onClick={() => setConnecting(true)} className="btn btn-primary min-h-10 px-3 text-sm">
+                <Wallet size={16} aria-hidden="true" />
+                Connect wallet
+              </button>
+            ) : (
+              <>
+                <span className="hidden font-mono text-sm text-mute sm:inline" title={user.wallet_address ?? ''}>
+                  {user.name}
+                </span>
+                <button onClick={disconnect} className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Disconnect wallet">
+                  <LogOut size={16} aria-hidden="true" />
+                  <span className="hidden sm:inline">Disconnect</span>
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -123,7 +138,26 @@ export default function LobbyPage() {
           </div>
         </section>
 
-        <VerifyBanner />
+        {guest && (
+          <section className="mt-5 rounded-2xl border border-amber/40 bg-amber/8 p-4" aria-label="Connect your wallet">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p>
+                <span className="font-semibold">Playing as a guest.</span>
+                <span className="text-mute"> Connect a wallet to join 1v1 duels and tournaments. Your solo progress comes with you.</span>
+              </p>
+              {!connecting && (
+                <button onClick={() => setConnecting(true)} className="btn btn-ghost min-h-11 shrink-0">
+                  <Wallet size={16} aria-hidden="true" /> Connect wallet
+                </button>
+              )}
+            </div>
+            {connecting && (
+              <div className="mt-4 max-w-md">
+                <ConnectWallet onConnected={() => setConnecting(false)} />
+              </div>
+            )}
+          </section>
+        )}
 
         <QuestsPanel />
 
@@ -212,7 +246,7 @@ export default function LobbyPage() {
         {/* Multiplayer */}
         <h2 className="mb-3 mt-10 text-lg font-semibold text-ink/80">Play against others</h2>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Link to="/duel" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
+          <GatedTile guest={guest} to="/duel" onLocked={() => setConnecting(true)}>
             <span className="grid size-11 place-items-center rounded-xl bg-violet/20 text-violet">
               <Swords size={22} aria-hidden="true" />
             </span>
@@ -220,13 +254,17 @@ export default function LobbyPage() {
               <p className="font-semibold">1v1 duels</p>
               <p className="text-sm text-mute">Same questions, separate clocks.</p>
             </div>
-            <span className="text-right">
-              <span className="block font-mono text-lg font-semibold tabular-nums">{(user.duel_rating ?? 1000).toLocaleString()}</span>
-              <span className="block text-xs text-mute">rating</span>
-            </span>
-          </Link>
+            {guest ? (
+              <Lock size={18} className="text-mute" aria-label="Needs a wallet" />
+            ) : (
+              <span className="text-right">
+                <span className="block font-mono text-lg font-semibold tabular-nums">{(user.duel_rating ?? 1000).toLocaleString()}</span>
+                <span className="block text-xs text-mute">rating</span>
+              </span>
+            )}
+          </GatedTile>
 
-          <Link to="/tournaments" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
+          <GatedTile guest={guest} to="/tournaments" onLocked={() => setConnecting(true)}>
             <span className="grid size-11 place-items-center rounded-xl bg-amber/15 text-amber">
               <Trophy size={22} aria-hidden="true" />
             </span>
@@ -234,7 +272,8 @@ export default function LobbyPage() {
               <p className="font-semibold">Tournaments</p>
               <p className="text-sm text-mute">Daily, weekly and monthly. Win points.</p>
             </div>
-          </Link>
+            {guest && <Lock size={18} className="text-mute" aria-label="Needs a wallet" />}
+          </GatedTile>
 
           <Link to="/achievements" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
             <span className="grid size-11 place-items-center rounded-xl bg-violet/15 text-violet">
@@ -265,42 +304,19 @@ export default function LobbyPage() {
   );
 }
 
-/** Shown until the player has confirmed their email. Also says so right after they click the link. */
-function VerifyBanner() {
-  const user = useAuth((s) => s.user)!;
-  const [params, setParams] = useSearchParams();
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
-
-  // Back from the link in the email: pull the fresh profile once, then tidy the address bar.
-  useEffect(() => {
-    if (params.get('verified')) {
-      useAuth.getState().refresh();
-      setParams({}, { replace: true });
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (user.email_verified !== false) return null;
-
-  async function resend() {
-    setState('sending');
-    try {
-      await api.resendVerification();
-      setState('sent');
-    } catch {
-      setState('failed');
-    }
-  }
-
+/** Duels and tournaments need a wallet. For guests the tile opens the connect panel instead of the page. */
+function GatedTile({ guest, to, onLocked, children }: { guest: boolean; to: string; onLocked: () => void; children: React.ReactNode }) {
+  const cls = 'glass group flex items-center gap-4 p-4 text-left transition-all hover:-translate-y-0.5';
+  if (!guest) return <Link to={to} className={cls}>{children}</Link>;
   return (
-    <section className="mt-5 flex flex-col gap-3 rounded-2xl border border-amber/40 bg-amber/8 p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Confirm your email">
-      <p>
-        <span className="font-semibold">Confirm your email</span>
-        <span className="text-mute"> to join duels and tournaments. We sent a link to {user.email}.</span>
-      </p>
-      <button onClick={resend} disabled={state === 'sending' || state === 'sent'} className="btn btn-ghost min-h-11 shrink-0">
-        <MailCheck size={16} aria-hidden="true" />
-        {state === 'sent' ? 'Sent, check your inbox' : state === 'sending' ? 'Sending…' : state === 'failed' ? 'Try again' : 'Send it again'}
-      </button>
-    </section>
+    <button
+      onClick={() => {
+        onLocked();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }}
+      className={cls}
+    >
+      {children}
+    </button>
   );
 }
