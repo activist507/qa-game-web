@@ -1,17 +1,19 @@
 import { create } from 'zustand';
-import { api, getToken, setToken, setUnauthorizedHandler } from '../lib/api';
-import { proveOwnership } from '../lib/wallet';
+import { ApiError, api, getToken, setToken, setUnauthorizedHandler } from '../lib/api';
+import { proveOwnership, type WalletProof } from '../lib/wallet';
 import type { Wallet } from '@wallet-standard/base';
 import type { User } from '../lib/types';
 import { useGame } from './game';
 
 interface AuthStore {
-  status: 'loading' | 'in' | 'out';
+  /** 'offline' means the server could not be reached but the saved sign-in is kept. */
+  status: 'loading' | 'in' | 'out' | 'offline';
   user: User | null;
   /** True once a wallet is connected. Guests can play solo only. */
   hasWallet: () => boolean;
   init: () => Promise<void>;
   connectWallet: (wallet: Wallet) => Promise<void>;
+  connectWithProof: (proof: WalletProof) => Promise<void>;
   disconnect: () => Promise<void>;
   refresh: () => Promise<void>;
   clear: () => void;
@@ -23,6 +25,40 @@ async function startGuest(): Promise<User> {
   return res.user;
 }
 
+let initRun: Promise<void> | null = null;
+
+/**
+ * A saved token is only thrown away when the server says it is no longer valid (401).
+ * A slow or sleeping server, or a dropped connection, must never sign a wallet player out:
+ * show an offline screen after a few seconds, and keep retrying in the background.
+ */
+async function runInit(set: (s: Partial<AuthStore>) => void): Promise<void> {
+  try {
+    if (getToken()) {
+      const delays = [0, 1500, 3000, 5000, 8000, 12000, 20000, 30000, 30000];
+      for (let i = 0; i < delays.length; i++) {
+        if (delays[i]) await new Promise((r) => setTimeout(r, delays[i]));
+        if (!getToken()) break; // the 401 handler already dropped it
+        try {
+          const { data } = await api.me();
+          return set({ status: 'in', user: data });
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 401) {
+            setToken(null);
+            break;
+          }
+        }
+        if (i >= 2) set({ status: 'offline', user: null });
+      }
+      // Still unreachable after retrying: stay signed in; the next visit, focus or tap tries again.
+      if (getToken()) return set({ status: 'offline', user: null });
+    }
+    set({ status: 'in', user: await startGuest() });
+  } catch {
+    set({ status: 'out', user: null });
+  }
+}
+
 export const useAuth = create<AuthStore>((set, get) => ({
   status: 'loading',
   user: null,
@@ -30,24 +66,13 @@ export const useAuth = create<AuthStore>((set, get) => ({
   hasWallet: () => !!get().user && !get().user!.is_guest,
 
   // No sign-up: everyone starts as a guest who can play solo straight away.
-  init: async () => {
-    try {
-      if (getToken()) {
-        try {
-          const { data } = await api.me();
-          return set({ status: 'in', user: data });
-        } catch {
-          setToken(null);
-        }
-      }
-      set({ status: 'in', user: await startGuest() });
-    } catch {
-      set({ status: 'out', user: null });
-    }
-  },
+  init: () => (initRun ??= runInit(set).finally(() => (initRun = null))),
 
   connectWallet: async (wallet) => {
-    const proof = await proveOwnership(wallet);
+    await get().connectWithProof(await proveOwnership(wallet));
+  },
+
+  connectWithProof: async (proof) => {
     // The guest token (if any) rides along, so solo progress follows the player to their wallet.
     const res = await api.walletVerify(proof);
     setToken(res.token);
