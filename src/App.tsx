@@ -7,6 +7,9 @@ import AdminPage from './pages/AdminPage';
 import ContactPage from './pages/ContactPage';
 import HomePage from './pages/HomePage';
 import DuelPage from './pages/DuelPage';
+import AdminSettingsPage from './pages/AdminSettingsPage';
+import AdminStakesPage from './pages/AdminStakesPage';
+import RoomsPage from './pages/RoomsPage';
 import TournamentPage from './pages/TournamentPage';
 import TournamentsPage from './pages/TournamentsPage';
 import AuthPage from './pages/AuthPage';
@@ -51,6 +54,7 @@ export default function App() {
           <Route path="/lobby" element={<LobbyPage />} />
           <Route path="/play" element={<GamePage />} />
           <Route path="/duel" element={<DuelPage />} />
+          <Route path="/rooms" element={<RoomsPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
           <Route path="/tournaments/:id" element={<TournamentPage />} />
           <Route path="/achievements" element={<AchievementsPage />} />
@@ -58,6 +62,8 @@ export default function App() {
           <Route path="/players/:username" element={<PlayerPage />} />
           <Route path="/results" element={<ResultsPage />} />
           <Route path="/admin" element={<AdminPage />} />
+ <Route path="/admin/settings" element={<AdminSettingsPage />} />
+          <Route path="/admin/stakes" element={<AdminStakesPage />} />
           <Route path="/admin/messages" element={<AdminMessagesPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

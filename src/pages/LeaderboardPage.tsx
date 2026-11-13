@@ -66,7 +66,7 @@ export default function LeaderboardPage() {
               role="tab"
               aria-selected={period === t.id}
               onClick={() => setPeriod(t.id)}
-              className={`min-h-10 flex-1 whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors ${period === t.id ? 'bg-white/12 text-ink' : 'text-mute hover:text-ink'}`}
+              className={`min-h-11 min-w-0 flex-1 whitespace-nowrap rounded-lg px-1.5 text-[13px] sm:px-3 sm:text-sm font-medium transition-colors ${period === t.id ? 'bg-white/12 text-ink' : 'text-mute hover:text-ink'}`}
             >
               {t.label}
             </button>

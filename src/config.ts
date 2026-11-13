@@ -65,3 +65,7 @@ export const END_REASON_TEXT: Record<string, string> = {
 };
 
 export const DIFFICULTY_LABEL = { 1: 'Easy', 2: 'Medium', 3: 'Hard' } as const;
+
+/** What the in-app money is called. Set VITE_COIN_SYMBOL to your coin's ticker. */
+export const COIN = ((import.meta.env.VITE_COIN_SYMBOL as string | undefined) || 'coins').trim();
+export const coins = (n: number) => `${n.toLocaleString()} ${COIN}`;

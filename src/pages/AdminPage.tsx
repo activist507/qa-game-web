@@ -121,7 +121,7 @@ function QuestionCard(props: {
   return (
     <article className="glass p-4 sm:p-5" style={selected ? { borderColor: `${COLORS.violet}99` } : undefined}>
       <div className="flex items-start gap-3">
-        <input type="checkbox" checked={selected} onChange={(e) => props.onSelect(e.target.checked)} className="mt-1.5 size-4 accent-violet" aria-label={`Select question ${q.id}`} />
+        <input type="checkbox" checked={selected} onChange={(e) => props.onSelect(e.target.checked)} className="mt-1.5 size-5 accent-violet" aria-label={`Select question ${q.id}`} />
 
         <div className="min-w-0 flex-1">
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-mute">
@@ -150,21 +150,21 @@ function QuestionCard(props: {
         <Editor q={q} onSave={props.onSaved} onCancel={props.onCancel} />
       ) : (
         <div className="mt-4 flex flex-wrap justify-end gap-2">
-          <button onClick={props.onEdit} className="btn btn-ghost min-h-9 px-3 text-sm">
+          <button onClick={props.onEdit} className="btn btn-ghost min-h-11 px-3 text-sm">
             <Pencil size={14} aria-hidden="true" /> Edit
           </button>
           {q.status === 'draft' && (
-            <button onClick={() => props.onStatus('retired')} disabled={busy} className="btn btn-ghost min-h-9 px-3 text-sm hover:!border-hot/60 hover:!text-hot">
+            <button onClick={() => props.onStatus('retired')} disabled={busy} className="btn btn-ghost min-h-11 px-3 text-sm hover:!border-hot/60 hover:!text-hot">
               <X size={15} aria-hidden="true" /> Reject
             </button>
           )}
           {q.status !== 'draft' && (
-            <button onClick={() => props.onStatus('draft')} disabled={busy} className="btn btn-ghost min-h-9 px-3 text-sm">
+            <button onClick={() => props.onStatus('draft')} disabled={busy} className="btn btn-ghost min-h-11 px-3 text-sm">
               <RotateCcw size={14} aria-hidden="true" /> {q.status === 'published' ? 'Unpublish' : 'Back to drafts'}
             </button>
           )}
           {q.status !== 'published' && (
-            <button onClick={() => props.onStatus('published')} disabled={busy} className="btn btn-primary min-h-9 px-3.5 text-sm">
+            <button onClick={() => props.onStatus('published')} disabled={busy} className="btn btn-primary min-h-11 px-3.5 text-sm">
               <Check size={15} strokeWidth={3} aria-hidden="true" /> Approve
             </button>
           )}
@@ -249,11 +249,17 @@ function Review() {
     <>
       <Backdrop />
       <div className="mx-auto w-full max-w-4xl px-4 pb-32 pt-5 sm:px-6">
-        <header className="flex items-center justify-between gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <Link to="/" className="btn btn-ghost min-h-10 px-3 text-sm">
             <ArrowLeft size={16} aria-hidden="true" /> Lobby
           </Link>
           <h1 className="text-xl font-bold tracking-tight">Question review</h1>
+          <Link to="/admin/settings" className="btn btn-ghost min-h-10 px-3 text-sm">
+            Competitions
+          </Link>
+          <Link to="/admin/stakes" className="btn btn-ghost min-h-10 px-3 text-sm">
+            Stakes
+          </Link>
           <Link to="/admin/messages" className="btn btn-ghost min-h-10 px-3 text-sm">
             Messages
           </Link>
@@ -297,13 +303,13 @@ function Review() {
         {/* List */}
         <div className="mt-5 flex items-center justify-between text-sm text-mute">
           <label className="flex cursor-pointer items-center gap-2.5">
-            <input type="checkbox" checked={allSelected} onChange={(e) => setSelected(e.target.checked ? new Set(items.map((q) => q.id)) : new Set())} disabled={!items.length} className="size-4 accent-violet" />
+            <input type="checkbox" checked={allSelected} onChange={(e) => setSelected(e.target.checked ? new Set(items.map((q) => q.id)) : new Set())} disabled={!items.length} className="size-5 accent-violet" />
             Select all on this page
           </label>
           <div className="flex items-center gap-4">
             <label className="flex items-center gap-2">
               Per page
-              <select value={perPage} onChange={(e) => setPerPage(Number(e.target.value))} className="input !min-h-9 !w-auto !py-0 !pl-3 !pr-8 text-sm" aria-label="Questions per page">
+              <select value={perPage} onChange={(e) => setPerPage(Number(e.target.value))} className="input !min-h-11 !w-auto !py-0 !pl-3 !pr-8 text-sm" aria-label="Questions per page">
                 {[20, 50, 100].map((n) => (
                   <option key={n} value={n}>
                     {n}

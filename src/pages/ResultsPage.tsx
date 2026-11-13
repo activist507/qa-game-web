@@ -46,6 +46,7 @@ export default function ResultsPage() {
   const rank = rankFor(level);
 
   const tournamentId = session.tournament_id;
+  const roomId = session.room_id ?? null;
 
   async function playAgain() {
     const category = session!.category;
@@ -102,7 +103,8 @@ export default function ResultsPage() {
           </section>
         )}
 
-        {tournamentId !== undefined && <p className="mt-3 text-center text-sm text-mute">Your best attempt counts. Prize points are paid when the tournament closes.</p>}
+        {tournamentId !== undefined && roomId === null && <p className="mt-3 text-center text-sm text-mute">Your best attempt counts. Prize points are paid when the tournament closes.</p>}
+        {roomId !== null && <p className="mt-3 text-center text-sm text-mute">Your score is locked in. Prizes are paid when the room closes.</p>}
 
         <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {stats.map((s) => (
@@ -146,11 +148,11 @@ export default function ResultsPage() {
               onClick={() => {
                 leaving.current = true;
                 useGame.getState().reset();
-                nav(`/tournaments/${tournamentId}`, { replace: true });
+                nav(roomId !== null ? '/rooms' : `/tournaments/${tournamentId}`, { replace: true });
               }}
               className="btn btn-primary"
             >
-              Back to tournament
+              {roomId !== null ? 'Back to the room' : 'Back to tournament'}
             </button>
           ) : (
             <button onClick={playAgain} className="btn btn-primary">

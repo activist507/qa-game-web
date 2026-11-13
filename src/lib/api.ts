@@ -1,4 +1,4 @@
-import type { AdminContactMessage, AdminMessages, AchievementsOverview, ContactPayload, PublicStats, Board, BoardPeriod, PlayerProfile, QuestClaim, QuestsOverview, Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
+import type { StakeKind, StakeRow, TournamentEntrySettings, AdminSettings, AppSettings, CompetitionMode, RoomSummary, RoomsOverview, WalletInfo, AdminContactMessage, AdminMessages, AchievementsOverview, ContactPayload, PublicStats, Board, BoardPeriod, PlayerProfile, QuestClaim, QuestsOverview, Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
 
 // VITE_API_BASE is the full API address in production (for example https://api.example.com/api).
 // Empty or unset means "same site", which the dev server proxies to Laravel.
@@ -132,10 +132,24 @@ export const api = {
   // Tournaments
   tournaments: () => request<{ data: { open: Tournament[]; closed: Tournament[] } }>('GET', '/tournaments'),
   tournament: (id: number) => request<{ data: TournamentDetail }>('GET', `/tournaments/${id}`),
+  tournamentJoin: (id: number) => request<{ data: Tournament }>('POST', `/tournaments/${id}/join`),
+  tournamentLeave: (id: number) => request<{ data: Tournament }>('POST', `/tournaments/${id}/leave`),
+  adminSetTournamentEntry: (settings: TournamentEntrySettings) => request<{ data: AdminSettings }>('PUT', '/admin/settings/tournaments', settings),
   tournamentPlay: (id: number) => request<{ data: SessionState }>('POST', `/tournaments/${id}/play`),
 
   // 1v1 duels
-  duelJoin: (category: string) => request<{ data: DuelSnapshot }>('POST', '/duels/queue', { category }),
+  duelJoin: (category: string, stake = 0) => request<{ data: DuelSnapshot }>('POST', '/duels/queue', { category, stake }),
+  appSettings: () => request<{ data: AppSettings }>('GET', '/settings'),
+  adminSetMode: (mode: CompetitionMode) => request<{ data: AdminSettings }>('PUT', '/admin/settings/mode', { mode }),
+  wallet: () => request<{ data: WalletInfo }>('GET', '/wallet'),
+  rooms: () => request<{ data: RoomsOverview }>('GET', '/rooms'),
+  room: (id: number) => request<{ data: RoomSummary }>('GET', `/rooms/${id}`),
+  roomJoin: (stake: number, category: string) => request<{ data: RoomSummary }>('POST', '/rooms/join', { stake, category }),
+  adminSetStakes: (kind: StakeKind, stakes: StakeRow[]) => request<{ data: AdminSettings }>('PUT', '/admin/settings/stakes', { kind, stakes }),
+  roomLeave: (id: number) => request<{ data: { left: boolean } }>('POST', `/rooms/${id}/leave`),
+  roomPlay: (id: number) => request<{ data: SessionState }>('POST', `/rooms/${id}/play`),
+  adminSettings: () => request<{ data: AdminSettings }>('GET', '/admin/settings'),
+  adminSetRoomLimits: (min_players: number, max_players: number) => request<{ data: AdminSettings }>('PUT', '/admin/settings/rooms', { min_players, max_players }),
   duelLeaveQueue: () => request<{ data: DuelSnapshot }>('DELETE', '/duels/queue'),
   duelActive: () => request<{ data: DuelSnapshot }>('GET', '/duels/active'),
   duelGet: (id: number) => request<{ data: DuelState }>('GET', `/duels/${id}`),

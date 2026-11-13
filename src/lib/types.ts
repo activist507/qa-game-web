@@ -8,6 +8,7 @@ export interface User {
   xp: number;
   level: number;
   points: number;
+  balance: number;
   is_admin?: boolean;
   email_verified?: boolean;
   duel_rating?: number;
@@ -56,6 +57,8 @@ export interface SessionState {
   xp_awarded: number;
   points_awarded: number;
   tournament_id?: number;
+  /** Set on a finished prize-room round, so results can link back to the room. */
+  room_id?: number | null;
 }
 
 export interface AnswerResult {
@@ -202,6 +205,8 @@ export interface QuestClaim {
 export type TournamentType = 'daily' | 'weekly' | 'monthly';
 
 export interface TournamentMe {
+  joined?: boolean;
+  prize_coins?: number;
   attempts_used: number;
   attempts_left: number;
   best_score: number;
@@ -223,6 +228,18 @@ export interface Tournament {
   /** Prizes for 1st, 2nd and 3rd when the board is full. */
   prizes: number[];
   entrants: number;
+  /** Staked tournaments only (stake 0 means free, with points prizes). */
+  stake: number;
+  entry_fee: number;
+  min_players: number;
+  /** 0 means no limit. */
+  max_players: number;
+  /** Players who have paid in. Null for a free tournament. */
+  joined: number | null;
+  /** A staked tournament cannot be played until enough players have joined. */
+  started: boolean;
+  /** What 1st, 2nd and 3rd would win in coins with the players so far. */
+  coin_prizes: number[];
   me: TournamentMe | null;
 }
 
@@ -234,6 +251,7 @@ export interface LeaderboardRow {
   best_score: number;
   best_correct: number;
   prize_points: number;
+  prize_coins?: number;
 }
 
 export interface TournamentDetail extends Tournament {
@@ -263,10 +281,16 @@ export interface DuelResult {
   rating_delta: number;
   xp_awarded: number;
   points_awarded: number;
+  stake: number;
+  /** Paid into the balance: the pool minus the fee for a win, the stake back for a draw. */
+  payout: number;
+  fee: number;
 }
 
 export interface DuelState {
   id: number;
+  stake: number;
+  fee_percent: number;
   status: 'countdown' | 'active' | 'finished';
   category: string;
   starts_in_ms: number;
@@ -277,6 +301,7 @@ export interface DuelState {
 
 export interface DuelQueue {
   category: string;
+  stake: number;
   waited_seconds: number;
   rating: number;
   rating_window: number;
@@ -318,4 +343,91 @@ export interface AdminStat {
 export interface AdminList {
   data: AdminQuestion[];
   meta: { current_page: number; last_page: number; total: number };
+}
+
+// ---- Money ----
+
+export interface LedgerRow {
+  id: number;
+  type: 'credit' | 'stake' | 'refund' | 'prize' | 'fee';
+  amount: number;
+  balance_after: number | null;
+  note: string | null;
+  at: string | null;
+}
+
+export interface WalletInfo {
+  balance: number;
+  symbol: string;
+  stakes: { duel: number[]; room: number[] };
+  fees: { duel_percent: number; room_percent: number };
+  history: LedgerRow[];
+}
+
+export interface RoomPlayerRow {
+  username: string;
+  level: number;
+  you: boolean;
+  played: boolean;
+  score: number | null;
+  rank: number | null;
+  payout: number | null;
+}
+
+export interface RoomSummary {
+  id: number;
+  status: 'open' | 'running' | 'settled' | 'cancelled';
+  stake: number;
+  category: { slug: string | null; name: string | null };
+  min_players: number;
+  max_players: number;
+  player_count: number;
+  fee_percent: number;
+  pool: number;
+  fee: number;
+  /** Taken from each player's stake on joining; never returned. */
+  entry_fee: number;
+  prizes: number[];
+  fill_ends_in_ms: number;
+  play_ends_in_ms: number;
+  players: RoomPlayerRow[];
+  me: { joined: boolean; can_play: boolean; played: boolean; score: number; rank: number | null; payout: number } | null;
+}
+
+export interface RoomsOverview {
+  mine: RoomSummary | null;
+  open: RoomSummary[];
+  recent: RoomSummary[];
+  stakes: number[];
+  limits: { min_players: number; max_players: number };
+  fee_percent: number;
+  prize_shares: number[];
+}
+
+export type CompetitionMode = 'rooms' | 'tournaments' | 'both';
+
+export interface AppSettings {
+  competition_mode: CompetitionMode;
+  rooms: { min_players: number; max_players: number };
+}
+
+export type TournamentEntryType = 'daily' | 'weekly' | 'monthly';
+export type TournamentEntrySettings = Record<TournamentEntryType, { stake: number; min_players: number; max_players: number }>;
+
+export interface StakeRow {
+  amount: number;
+  enabled: boolean;
+}
+export type StakeKind = 'duel' | 'room';
+
+export interface AdminSettings {
+  competition_mode: CompetitionMode;
+  stakes: Record<StakeKind, StakeRow[]>;
+  tournament_entry: TournamentEntrySettings;
+  tournament_fee_percent: number;
+  rooms: { min_players: number; max_players: number; hard_min: number; hard_max: number };
+  fees: { duel_percent: number; room_percent: number };
+  house_fees_total: number;
+  rooms_open: number;
+  symbol: string;
 }

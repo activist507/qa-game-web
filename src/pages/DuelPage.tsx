@@ -6,7 +6,8 @@ import { AnimatedNumber } from '../components/AnimatedNumber';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
 import { RoundView } from '../components/RoundView';
-import { CATEGORY_STYLE, COLORS } from '../config';
+import { CATEGORY_STYLE, COLORS, COIN, coins } from '../config';
+import { api } from '../lib/api';
 import { watchDuel } from '../lib/realtime';
 import type { DuelOpponent, DuelState } from '../lib/types';
 import { useCountdown } from '../lib/useCountdown';
@@ -67,7 +68,7 @@ export default function DuelPage() {
   if (!s.ready) return <Backdrop />;
 
   if (s.duel?.status === 'finished') {
-    return <ResultScreen duel={s.duel} onAgain={() => useDuel.getState().join(s.duel!.category)} onLobby={() => { useDuel.getState().reset(); nav('/'); }} />;
+    return <ResultScreen duel={s.duel} onAgain={() => useDuel.getState().join(s.duel!.category, s.duel!.stake)} onLobby={() => { useDuel.getState().reset(); nav('/'); }} />;
   }
   if (s.duel?.status === 'countdown') return <Versus duel={s.duel} receivedAt={s.receivedAt} myName={user.username} myLevel={user.level} />;
 
@@ -92,20 +93,30 @@ export default function DuelPage() {
     );
   }
 
-  if (s.queue) return <Searching rating={s.queue.rating} window={s.queue.rating_window} waited={s.queue.waited_seconds} category={s.queue.category} onCancel={() => s.cancel()} />;
+  if (s.queue) return <Searching stake={s.queue.stake} rating={s.queue.rating} window={s.queue.rating_window} waited={s.queue.waited_seconds} category={s.queue.category} onCancel={() => s.cancel()} />;
 
-  return <Picker rating={user.duel_rating ?? 1000} error={s.error} busy={s.busy} onPick={(slug) => s.join(slug)} onBack={() => nav('/')} />;
+  return <Picker rating={user.duel_rating ?? 1000} error={s.error} busy={s.busy} onPick={(slug, stake) => s.join(slug, stake)} onBack={() => nav('/')} />;
 }
 
 // ---------------------------------------------------------------------------
 
-function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error: string | null; busy: boolean; onPick: (slug: string) => void; onBack: () => void }) {
+function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error: string | null; busy: boolean; onPick: (slug: string, stake: number) => void; onBack: () => void }) {
   const categories = useCategories((s) => s.categories);
   const user = useAuth((s) => s.user)!;
+  const [stake, setStake] = useState(0);
+  const [stakes, setStakes] = useState<number[]>([0]);
+  const [feePct, setFeePct] = useState(10);
 
   useEffect(() => {
     useCategories.getState().load();
+    useAuth.getState().refresh();
+    api.wallet().then(({ data }) => {
+      setStakes(data.stakes.duel);
+      setFeePct(data.fees.duel_percent);
+    }).catch(() => {});
   }, []);
+
+  const win = stake * 2 - Math.floor((stake * feePct) / 100) * 2;
 
   return (
     <>
@@ -135,6 +146,23 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
           </p>
         </section>
 
+        <section className="glass mt-6 p-5" aria-label="Stake">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-lg font-semibold">Stake</h2>
+            <p className="font-mono text-sm tabular-nums text-mute">Balance {coins(user.balance ?? 0)}</p>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Stake amount">
+            {stakes.map((v) => (
+              <button key={v} role="radio" aria-checked={stake === v} onClick={() => setStake(v)} disabled={v > (user.balance ?? 0)} className={`min-h-10 rounded-lg border px-4 font-mono text-sm tabular-nums transition-colors disabled:opacity-40 ${stake === v ? 'border-violet bg-violet/20 text-ink' : 'border-white/10 text-mute hover:text-ink'}`}>
+                {v === 0 ? 'Free' : v.toLocaleString()}
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-sm text-mute">
+            {stake === 0 ? 'A free duel. Rating and XP only.' : `Winner takes ${win.toLocaleString()} ${COIN}. Your stake is only held while you search, and leaving the queue returns all of it. Once you are matched, walking away forfeits it to your opponent. The ${feePct}% fee comes off each stake when the duel ends, even on a draw.`}
+          </p>
+        </section>
+
         <h2 className="mb-3 mt-8 text-lg font-semibold">Pick a category to find an opponent</h2>
 
         {error && (
@@ -150,7 +178,7 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
                 const style = CATEGORY_STYLE[c.slug] ?? { color: '#8b5cf6', icon: 'globe' as const };
                 const Icon = ICONS[style.icon];
                 return (
-                  <button key={c.id} onClick={() => onPick(c.slug)} disabled={busy || c.questions_count < 10} className="glass flex min-h-36 flex-col items-start p-5 text-left transition-all enabled:hover:-translate-y-0.5 disabled:opacity-60">
+                  <button key={c.id} onClick={() => onPick(c.slug, stake)} disabled={busy || c.questions_count < 10} className="glass flex min-h-36 flex-col items-start p-5 text-left transition-all enabled:hover:-translate-y-0.5 disabled:opacity-60">
                     <span className="grid size-10 place-items-center rounded-xl" style={{ background: `${style.color}22`, color: style.color }}>
                       <Icon size={20} aria-hidden="true" />
                     </span>
@@ -165,7 +193,7 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
   );
 }
 
-function Searching({ rating, window: range, waited, category, onCancel }: { rating: number; window: number; waited: number; category: string; onCancel: () => void }) {
+function Searching({ stake, rating, window: range, waited, category, onCancel }: { stake: number; rating: number; window: number; waited: number; category: string; onCancel: () => void }) {
   const reduce = useReducedMotion();
 
   return (
@@ -186,9 +214,11 @@ function Searching({ rating, window: range, waited, category, onCancel }: { rati
           Finding an opponent
         </h1>
         <p className="mt-2 text-mute">
-          {category.replace('-', ' ')}, rating {rating}. Looking within {range} points{waited >= 5 ? ', widening as you wait' : ''}.
+          {category.replace('-', ' ')}{stake > 0 ? `, ${coins(stake)} stake` : ''}, rating {rating}. Looking within {range} points{waited >= 5 ? ', widening as you wait' : ''}.
         </p>
         <p className="mt-1 font-mono text-sm tabular-nums text-mute">{waited}s</p>
+
+        {stake > 0 && <p className="mt-1 text-sm text-mute">Your stake is held while you search and returned in full if you cancel before a match.</p>}
 
         <button onClick={onCancel} className="btn btn-ghost mt-8 min-h-11 px-5">
           Cancel search
@@ -326,6 +356,13 @@ function ResultScreen({ duel, onAgain, onLobby }: { duel: DuelState; onAgain: ()
           <span className="rounded-full border border-violet/40 bg-violet/12 px-4 py-1.5 font-mono text-sm tabular-nums">+{r.xp_awarded.toLocaleString()} XP</span>
           <span className="rounded-full border border-cyan/40 bg-cyan/10 px-4 py-1.5 font-mono text-sm tabular-nums">+{r.points_awarded.toLocaleString()} points</span>
         </div>
+
+        {r.stake > 0 && (
+          <p className="mt-4 font-mono text-sm tabular-nums" style={{ color: r.outcome === 'win' ? COLORS.mint : r.outcome === 'loss' ? COLORS.hot : undefined }} role="status">
+            {r.outcome === 'win' ? `+${coins(r.payout - r.stake)}` : r.outcome === 'loss' ? `−${coins(r.stake)}` : `−${coins(r.stake - r.payout)}`}
+            {r.fee > 0 && <span className="text-mute"> ({coins(r.fee)} fee taken when the duel ended{r.outcome === 'draw' ? '; the rest of your stake was returned' : ''})</span>}
+          </p>
+        )}
 
         <div className="mt-8 flex flex-col gap-3">
           <button onClick={onAgain} className="btn btn-primary min-h-12 flex-1">

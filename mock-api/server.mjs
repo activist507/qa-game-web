@@ -45,6 +45,16 @@ questions.find((q) => q.body.startsWith('What is the capital city of Nigeria')).
 const WEB = process.env.MOCK_WEB || 'http://localhost:5173';
 const users = new Map(); // key -> user
 const nonces = new Map();
+let nextLedger = 1;
+let houseFees = 0;
+const stakeRows = { duel: [100, 500, 1000, 5000].map((amount) => ({ amount, enabled: true })), room: [100, 500, 1000, 5000].map((amount) => ({ amount, enabled: true })) };
+const activeStakes = (kind) => { const a = stakeRows[kind].filter((x) => x.enabled).map((x) => x.amount); return kind === 'duel' ? [0, ...a] : a; };
+const roomLimits = { min: 5, max: 10 };
+let mode = process.env.COMPETITION_MODE || 'both';
+const money = {
+  debit(u, n, type, note) { if (n <= 0) return true; if ((u.balance ?? 0) < n) return false; u.balance -= n; (u.ledger ??= []).unshift({ id: nextLedger++, type, amount: -n, balance_after: u.balance, note, at: new Date().toISOString() }); return true; },
+  credit(u, n, type, note) { if (n <= 0 || u.isBot) return; u.balance = (u.balance ?? 0) + n; (u.ledger ??= []).unshift({ id: nextLedger++, type, amount: n, balance_after: u.balance, note, at: new Date().toISOString() }); },
+};
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function b58decode(str) {
   let n = 0n; for (const ch of str) { const v = B58.indexOf(ch); if (v < 0) throw new Error('bad'); n = n * 58n + BigInt(v); }
@@ -62,8 +72,8 @@ const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 };
-const isAdmin = (u) => u.username === 'admin'; // in this mock, a player named "admin" is an admin
-const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email ?? null, wallet_address: u.wallet ?? null, is_guest: u.guest === true, xp: u.xp, level: u.level, points: u.points, is_admin: isAdmin(u), duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
+const isAdmin = (u) => u.username === 'admin' || (!!process.env.MOCK_ADMIN_WALLET && u.wallet === process.env.MOCK_ADMIN_WALLET); // in this mock, a player named "admin" is an admin
+const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email ?? null, wallet_address: u.wallet ?? null, is_guest: u.guest === true, xp: u.xp, level: u.level, points: u.points, balance: u.balance ?? 0, is_admin: isAdmin(u), duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
 const levelFor = (xp) => 1 + Math.floor(Math.sqrt(xp / 100));
 const multiplierFor = (streak) => Math.min(CFG.maxMult, 1 + Math.floor(streak / CFG.comboStep));
 const remaining = (s) => Math.min(s.bank - (now() - s.issuedAt), s.deadline ? s.deadline - now() : Infinity);
@@ -82,6 +92,7 @@ function state(s) {
     time_remaining_ms: s.status === 'active' ? Math.max(0, s.duel ? duelRem(s, now()) : remaining(s)) : 0, question, xp_awarded: s.xpAwarded, points_awarded: s.pointsAwarded,
     ...(s.duel ? { duel_id: s.duel.id, starts_in_ms: startsIn } : {}),
     ...(s.tournament ? { tournament_id: s.tournament.id } : {}),
+    ...(s.tournament && s.status !== 'active' ? { room_id: s.tournament.room ? s.tournament.room.id : null } : {}),
   };
 }
 
@@ -111,6 +122,7 @@ function finish(s, reason) {
   if (s.duel) { settle(s.duel); return; }
   s.xpAwarded = s.score; s.pointsAwarded = s.tournament ? 0 : Math.floor(s.score / CFG.divisor);
   if (s.tournament) recordAttempt(s);
+  if (s.tournament?.room) roomMaybeSettle(s.tournament.room);
   const u = s.user;
   u.xp += s.xpAwarded; u.points += s.pointsAwarded; u.level = levelFor(u.xp);
   questRound(u, s);
@@ -286,11 +298,11 @@ function applyAnswer(s, q, correct, rem) {
   return { points, delta, sd, mult: correct ? mult : 1, newBank };
 }
 
-function createDuel(a, b, category) {
+function createDuel(a, b, category, stake = 0) {
   const qids = [];
   for (const [d, n] of DCFG.seq) qids.push(...shuffle(questions.filter((q) => q.category === category && q.status === 'published' && q.difficulty === d)).slice(0, n).map((q) => q.id));
   const startsAt = now() + DCFG.countdown;
-  const d = { id: nextDuel++, category, startsAt, deadline: startsAt + DCFG.maxDuration, qids, runs: [], settled: false };
+  const d = { id: nextDuel++, category, stake, fee: Math.floor(stake * 0.1) * 2, startsAt, deadline: startsAt + DCFG.maxDuration, qids, runs: [], settled: false };
   for (const user of [a, b]) {
     const run = { id: nextSession++, user, duel: d, category, status: 'active', endReason: null, bank: DCFG.bank, issuedAt: 0, qid: null, order: [], score: 0, streak: 0, best: 0, correct: 0, wrong: 0, xpAwarded: 0, pointsAwarded: 0, ratingBefore: user.duelRating, nextAt: 0 };
     issueDuel(run);
@@ -306,15 +318,15 @@ function tryMatch(user) {
   const t = now();
   let best = null, gap = Infinity;
   for (const o of queue.values()) {
-    if (o === me || o.category !== me.category) continue;
-    if (t - o.lastSeen > DCFG.stale) { queue.delete(o.user.id); continue; }
+    if (o === me || o.category !== me.category || o.stake !== me.stake) continue;
+    if (t - o.lastSeen > DCFG.stale) { money.credit(o.user, o.stake, 'refund', 'Left the queue'); queue.delete(o.user.id); continue; }
     const g = Math.abs(o.rating - me.rating);
     if (g <= Math.max(windowAfter(t - me.queuedAt), windowAfter(t - o.queuedAt)) && g < gap) { best = o; gap = g; }
   }
-  if (!best && t - me.queuedAt >= DCFG.botAfter) { queue.delete(user.id); return createDuel(user, BOT, me.category); }
+  if (!best && t - me.queuedAt >= DCFG.botAfter) { queue.delete(user.id); return createDuel(user, BOT, me.category, me.stake); }
   if (!best) return null;
   queue.delete(me.user.id); queue.delete(best.user.id);
-  return createDuel(me.user, best.user, me.category);
+  return createDuel(me.user, best.user, me.category, me.stake);
 }
 
 // The bot answers a question every few seconds, right about 70% of the time.
@@ -359,6 +371,12 @@ function settle(d) {
     u.xp += run.xpAwarded; u.points += run.pointsAwarded; u.level = levelFor(u.xp); u.duelRating = run.ratingAfter;
     if (run.outcome === 'win') u.won++; else if (run.outcome === 'loss') u.lost++; else u.drawn++;
   }
+  // Stakes are held until the duel ends: the winner takes both minus the fee; a draw returns each stake minus its share of the fee.
+  if (d.stake > 0) {
+    houseFees += d.fee;
+    if (cmp === 0) { for (const r of d.runs) money.credit(r.user, d.stake - d.fee / 2, 'refund', 'Duel drawn'); }
+    else money.credit((cmp > 0 ? a : b).user, d.stake * 2 - d.fee, 'prize', 'Duel won');
+  }
   d.settled = true;
 }
 
@@ -369,10 +387,10 @@ function duelState(d, user) {
   const t = now();
   const active = opp.status === 'active';
   return {
-    id: d.id, status: d.settled ? 'finished' : t < d.startsAt ? 'countdown' : 'active', category: d.category, starts_in_ms: Math.max(0, d.startsAt - t),
+    id: d.id, stake: d.stake, fee_percent: 10, status: d.settled ? 'finished' : t < d.startsAt ? 'countdown' : 'active', category: d.category, starts_in_ms: Math.max(0, d.startsAt - t),
     me: state(me),
     opponent: { username: opp.user.username, level: opp.user.level, rating: opp.ratingBefore, score: opp.score, streak: opp.streak, correct_count: opp.correct, wrong_count: opp.wrong, finished: !active, time_remaining_ms: active ? Math.max(0, duelRem(opp, t)) : 0 },
-    result: d.settled ? { outcome: me.outcome, my_score: me.score, opponent_score: opp.score, rating_before: me.ratingBefore, rating_after: me.ratingAfter, rating_delta: me.ratingAfter - me.ratingBefore, xp_awarded: me.xpAwarded, points_awarded: me.pointsAwarded } : null,
+    result: d.settled ? { outcome: me.outcome, my_score: me.score, opponent_score: opp.score, rating_before: me.ratingBefore, rating_after: me.ratingAfter, rating_delta: me.ratingAfter - me.ratingBefore, xp_awarded: me.xpAwarded, points_awarded: me.pointsAwarded, stake: d.stake, payout: me.outcome === 'win' ? d.stake * 2 - d.fee : me.outcome === 'draw' ? d.stake - d.fee / 2 : 0, fee: d.fee } : null,
   };
 }
 
@@ -394,7 +412,7 @@ function snapshot(user) {
   const m = tryMatch(user);
   if (m) return { queue: null, duel: duelState(m, user) };
   const waited = Math.floor((now() - entry.queuedAt) / 1000);
-  return { queue: { category: entry.category, waited_seconds: waited, rating: entry.rating, rating_window: windowAfter(waited * 1000) }, duel: null };
+  return { queue: { category: entry.category, stake: entry.stake, waited_seconds: waited, rating: entry.rating, rating_window: windowAfter(waited * 1000) }, duel: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -406,12 +424,17 @@ const SHARES = [30, 20, 12, 8, 6, 5, 5, 5, 5, 4];
 const FAKES = [['nova_k', 9, 410, 21], ['lagos_ace', 7, 360, 19], ['zed', 4, 300, 16], ['mira', 11, 250, 14], ['quickfingers', 3, 190, 11], ['tobi', 5, 140, 9], ['hana', 2, 90, 6]];
 const tournaments = [];
 let nextTournament = 1;
+const T_FEE_PCT = 5;
+const tEntry = { daily: { stake: 0, min_players: 5, max_players: 0 }, weekly: { stake: 0, min_players: 5, max_players: 0 }, monthly: { stake: 0, min_players: 5, max_players: 0 } };
+const tFee = (stake) => Math.floor((stake * T_FEE_PCT) / 100);
+function applyEntry(t) { const c = tEntry[t.type]; t.stake = c.stake; t.minP = c.min_players; t.maxP = c.max_players; }
 
 function makeTournament(type, startsAt, endsAt, settled = false) {
   const cat = categories.find((c) => questions.filter((q) => q.category === c.slug && q.status === 'published').length >= 20) ?? categories[0];
   const qids = [];
   for (const [d, n] of [[1, 15], [2, 20], [3, 20]]) qids.push(...shuffle(questions.filter((q) => q.category === cat.slug && q.status === 'published' && q.difficulty === d)).slice(0, n).map((q) => q.id));
   const t = { id: nextTournament++, type, name: TTYPES[type].name, category: cat, startsAt, endsAt, qids, max: TTYPES[type].max, pool: TTYPES[type].pool, settled, entries: new Map(), fakes: FAKES.map(([username, level, best, correct], i) => ({ username, level, best: best - i * 3, correct, bestAt: startsAt + i * 1000 })) };
+  t.joined = new Map(); applyEntry(t);
   tournaments.push(t);
   return t;
 }
@@ -428,7 +451,7 @@ function makeTournament(type, startsAt, endsAt, settled = false) {
 
 function standings(t) {
   const rows = [
-    ...t.fakes.map((f) => ({ ...f, e: null })),
+    ...(t.stake > 0 ? [] : t.fakes).map((f) => ({ ...f, e: null })),
     ...[...t.entries.values()].filter((e) => e.best > 0).map((e) => ({ username: e.user.username, level: e.user.level, best: e.best, correct: e.correct, bestAt: e.bestAt, e })),
   ];
   return rows.sort((a, b) => b.best - a.best || b.correct - a.correct || a.bestAt - b.bestAt);
@@ -442,16 +465,45 @@ function prizeFor(t, index, placed) {
   return prizes[index] ?? 0;
 }
 
+const coinPrizes = (t) => {
+  const pool = t.joined.size * (t.stake - tFee(t.stake));
+  const p = [50, 30, 20].map((x) => Math.floor((pool * x) / 100));
+  p[0] += pool - p.reduce((a, b) => a + b, 0);
+  return p;
+};
+const tStarted = (t) => t.stake <= 0 || t.joined.size >= t.minP;
+
+function settleStaked(t) {
+  if (t.settled || t.stake <= 0) return;
+  t.settled = true;
+  const rows = standings(t);
+  if (t.joined.size < t.minP || rows.length < 2) {
+    for (const [, j] of t.joined) money.credit(j.user, t.stake, 'refund', `${t.name} cancelled`);
+    t.refunded = true;
+    return;
+  }
+  houseFees += tFee(t.stake) * t.joined.size;
+  const prizes = coinPrizes(t);
+  t.paid = new Map();
+  rows.slice(0, 3).forEach((r, i) => { const amt = prizes[i] ?? 0; if (r.e) { money.credit(r.e.user, amt, 'prize', `${t.name}, rank ${i + 1}`); t.paid.set(r.e.user.id, amt); } });
+}
+
 function tSummary(t, user) {
+  if (t.stake > 0 && !t.settled && now() >= t.endsAt) settleStaked(t);
   const rows = standings(t);
   const e = t.entries.get(user.id);
   const idx = e ? rows.findIndex((r) => r.e === e) : -1;
+  const j = t.joined.get(user.id);
+  const staked = t.stake > 0;
+  const meBase = e ? { attempts_used: e.attempts, attempts_left: Math.max(0, t.max - e.attempts), best_score: e.best, rank: idx >= 0 ? idx + 1 : null, prize_points: !staked && idx >= 0 ? prizeFor(t, idx, rows.length) : 0 } : staked && j ? { attempts_used: 0, attempts_left: t.max, best_score: 0, rank: null, prize_points: 0 } : null;
   return {
+    stake: t.stake, entry_fee: tFee(t.stake), min_players: t.minP, max_players: t.maxP,
+    joined: staked ? t.joined.size : null, started: tStarted(t), coin_prizes: staked ? coinPrizes(t) : [],
     id: t.id, type: t.type, name: t.name, category: { slug: t.category.slug, name: t.category.name },
     starts_at: new Date(t.startsAt).toISOString(), ends_at: new Date(t.endsAt).toISOString(),
     status: t.settled ? 'closed' : now() >= t.endsAt ? 'closing' : 'open', ends_in_ms: Math.max(0, t.endsAt - now()),
     max_attempts: t.max, prize_pool: t.pool, prizes: SHARES.slice(0, 3).map((x) => Math.floor((t.pool * x) / 100)), entrants: rows.length,
-    me: e ? { attempts_used: e.attempts, attempts_left: Math.max(0, t.max - e.attempts), best_score: e.best, rank: idx >= 0 ? idx + 1 : null, prize_points: idx >= 0 ? prizeFor(t, idx, rows.length) : 0 } : null,
+    me: meBase ? { ...meBase, joined: !!j, prize_coins: t.paid?.get(user.id) ?? 0 } : null,
   };
 }
 
@@ -459,6 +511,88 @@ function recordAttempt(s) {
   const e = s.tournament.entries.get(s.user.id);
   if (!e || s.tournament.settled) return;
   if (s.score > e.best || (s.score === e.best && s.correct > e.correct)) { e.best = s.score; e.correct = s.correct; e.bestAt = now(); }
+}
+
+// ---------------------------------------------------------------------------
+// Prize rooms (mirrors RoomService). Bots fill a room so one browser can try it, and a room
+// settles as soon as every human in it has finished their round (the real server waits for the timer).
+const RCFG = { fill: Number(process.env.ROOM_FILL_MS || 8000), play: Number(process.env.ROOM_PLAY_MS || 90000), feePct: 5, shares: [50, 30, 20], minScorers: 2 };
+const rooms = [];
+let nextRoom = 1;
+const roomBots = ['rival_bot', 'quickfingers', 'nova_k', 'lagos_ace', 'zed', 'mira', 'tobi', 'hana', 'kemi', 'dayo'];
+
+const entryFee = (stake) => Math.floor((stake * RCFG.feePct) / 100);
+const activeRoomOf = (u) => rooms.find((r) => (r.status === 'open' || r.status === 'running') && r.players.some((p) => p.user === u));
+
+function roomSplit(total, shares) {
+  const sum = shares.reduce((a, b) => a + b, 0);
+  const parts = shares.map((x) => Math.floor((total * x) / sum));
+  parts[0] += total - parts.reduce((a, b) => a + b, 0);
+  return parts;
+}
+
+function roomStart(r) {
+  const cat = r.category;
+  const qids = [];
+  for (const [d, n] of [[1, 15], [2, 20], [3, 20]]) qids.push(...shuffle(questions.filter((q) => q.category === cat.slug && q.status === 'published' && q.difficulty === d)).slice(0, n).map((q) => q.id));
+  r.status = 'running'; r.endsAt = now() + RCFG.play; r.pool = (r.stake - entryFee(r.stake)) * r.players.length;
+  r.t = { id: nextTournament++, type: 'room', category: cat, qids, max: 1, endsAt: r.endsAt, settled: false, entries: new Map(), fakes: [], room: r };
+  for (const p of r.players) if (!p.bot) r.t.entries.set(p.user.id, { user: p.user, attempts: 0, best: 0, correct: 0, bestAt: 0 });
+  for (const p of r.players) if (p.bot) p.score = 80 + Math.floor(Math.random() * 400);
+}
+
+function roomCancel(r, why) {
+  for (const p of r.players) if (!p.bot) money.credit(p.user, r.stake, 'refund', why);
+  r.status = 'cancelled';
+}
+
+function roomSettle(r) {
+  if (r.status !== 'running') return;
+  const humans = r.players.filter((p) => !p.bot).map((p) => ({ p, e: r.t.entries.get(p.user.id) }));
+  for (const { p, e } of humans) p.score = e.best;
+  const ranked = r.players.filter((p) => p.score > 0).sort((a, b) => b.score - a.score);
+  r.t.settled = true;
+  if (ranked.length < RCFG.minScorers) { roomCancel(r, 'Not enough players finished a round'); return; }
+  r.fee = entryFee(r.stake) * r.players.length; houseFees += r.fee;
+  const prizes = roomSplit((r.stake - entryFee(r.stake)) * r.players.length, RCFG.shares.slice(0, ranked.length));
+  ranked.forEach((p, i) => { p.rank = i + 1; p.payout = prizes[i] ?? 0; if (!p.bot) money.credit(p.user, p.payout, 'prize', `Room prize, rank ${i + 1}`); });
+  r.status = 'settled';
+}
+
+function roomMaybeSettle(r) {
+  const allDone = [...r.t.entries.values()].every((e) => e.attempts > 0 && ![...sessions.values()].some((s) => s.tournament === r.t && s.user === e.user && s.status === 'active'));
+  if (allDone) roomSettle(r);
+}
+
+function roomTick() {
+  for (const r of rooms) {
+    if (r.status === 'open') {
+      // Bots wander in, one every couple of seconds, until the room has its minimum.
+      const want = Math.min(roomLimits.min, r.min, 1 + Math.floor((now() - r.createdAt) / 1500));
+      while (r.players.length < want) { const name = roomBots[r.players.length % roomBots.length]; r.players.push({ bot: true, user: { id: -r.players.length - 1, username: name, level: 3 }, score: 0 }); }
+      if (r.players.length >= r.max) roomStart(r);
+      else if (now() >= r.fillEnds) (r.players.length >= r.min ? roomStart(r) : roomCancel(r, 'Not enough players'));
+    } else if (r.status === 'running' && now() >= r.endsAt + 500) {
+      for (const s of sessions.values()) if (s.tournament === r.t && s.status === 'active') finish(s, 'time_up');
+      roomSettle(r);
+    }
+  }
+}
+
+function roomSummary(r, user) {
+  const t = now();
+  const mine = r.players.find((p) => p.user === user);
+  const e = r.t?.entries.get(user.id);
+  const pool = r.status === 'open' ? (r.stake - entryFee(r.stake)) * r.players.length : r.pool ?? 0;
+  return {
+    id: r.id, status: r.status, stake: r.stake, category: { slug: r.category?.slug ?? null, name: r.category?.name ?? null },
+    min_players: r.min, max_players: r.max, player_count: r.players.length, fee_percent: RCFG.feePct, pool, fee: r.fee ?? 0, entry_fee: entryFee(r.stake),
+    prizes: roomSplit(pool, RCFG.shares.slice(0, Math.max(1, Math.min(3, r.players.length)))),
+    fill_ends_in_ms: r.status === 'open' ? Math.max(0, r.fillEnds - t) : 0, play_ends_in_ms: r.status === 'running' ? Math.max(0, r.endsAt - t) : 0,
+    players: r.players.map((p) => ({ username: p.user.username, level: p.user.level ?? 1, you: p.user === user, played: p.bot ? r.status !== 'open' : (r.t?.entries.get(p.user.id)?.attempts ?? 0) > 0, score: r.status === 'settled' || p.user === user ? (p.bot ? p.score : (r.t?.entries.get(p.user.id)?.best ?? 0)) : null, rank: p.rank ?? null, payout: r.status === 'settled' ? (p.payout ?? 0) : null }))
+      .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)),
+    me: mine ? { joined: true, can_play: r.status === 'running' && !!e && e.attempts === 0 && t < r.endsAt, played: !!e && e.attempts > 0, score: e?.best ?? 0, rank: mine.rank ?? null, payout: mine.payout ?? 0 } : null,
+  };
 }
 
 function readBody(req) {
@@ -472,7 +606,7 @@ function readBody(req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname.replace(/^\/api/, '');
-  const body = ['POST', 'PATCH'].includes(req.method) ? await readBody(req) : {};
+  const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
   const user = tokens.get((req.headers.authorization || '').replace('Bearer ', ''));
   const needAuth = () => { if (!user) { json(res, 401, { message: 'Unauthenticated.' }); return false; } return true; };
   const invalid = (errors) => json(res, 422, { message: 'The given data was invalid.', errors });
@@ -481,7 +615,7 @@ const server = http.createServer(async (req, res) => {
   // Wallet login, same contract as the Laravel API: guest, nonce, verify.
   if (req.method === 'POST' && path === '/auth/guest') {
     const id = nextUser++;
-    const u = { id, name: 'Guest', username: 'guest_' + id, email: null, wallet: null, guest: true, xp: 0, level: 1, points: 0, duelRating: 1000, won: 0, lost: 0, drawn: 0 };
+    const u = { id, name: 'Guest', username: 'guest_' + id, email: null, wallet: null, guest: true, xp: 0, level: 1, points: 0, balance: 0, ledger: [], duelRating: 1000, won: 0, lost: 0, drawn: 0 };
     users.set('guest:' + id, u);
     return json(res, 201, { user: publicUser(u), token: mk(u) });
   }
@@ -500,11 +634,12 @@ const server = http.createServer(async (req, res) => {
     const sig = Buffer.from(String(body.signature || ''), 'base64');
     if (!nacl.sign.detached.verify(new TextEncoder().encode(n.message), new Uint8Array(sig), b58decode(body.address))) return invalid({ signature: ['The signature did not match this wallet.'] });
     let u = [...users.values()].find((x) => x.wallet === body.address);
-    if (!u && user && user.guest) { u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); }
+    if (!u && user && user.guest) { u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); u.username = body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7); }
     if (!u) {
-      u = { id: nextUser++, name: body.address.slice(0, 4) + '…' + body.address.slice(-4), username: body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7), email: null, wallet: body.address, guest: false, xp: 0, level: 1, points: 0, duelRating: 1000, won: 0, lost: 0, drawn: 0 };
+      u = { id: nextUser++, name: body.address.slice(0, 4) + '…' + body.address.slice(-4), username: body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7), email: null, wallet: body.address, guest: false, xp: 0, level: 1, points: 0, balance: 0, ledger: [], duelRating: 1000, won: 0, lost: 0, drawn: 0 };
       users.set(body.address, u);
     }
+    if (!(u.ledger ?? []).length) { u.balance = Number(process.env.MOCK_START_BALANCE ?? 1000); (u.ledger ??= []).push({ id: nextLedger++, type: 'credit', amount: u.balance, balance_after: u.balance, note: 'Test balance', at: new Date().toISOString() }); }
     return json(res, 200, { user: publicUser(u), token: mk(u) });
   }
   const walletOnly = () => { if (user && user.guest) { json(res, 403, { error: 'wallet_required', message: 'Connect your wallet to play duels and tournaments.' }); return false; } return true; };
@@ -522,7 +657,7 @@ const server = http.createServer(async (req, res) => {
   }
 
 
-  if (path.startsWith('/admin')) {
+  if (path.startsWith('/admin') && !path.startsWith('/admin/settings')) {
     if (!needAuth()) return;
     if (!isAdmin(user)) return json(res, 403, { error: 'forbidden', message: 'Admins only.' });
     const adminShape = (q) => ({
@@ -637,18 +772,40 @@ const server = http.createServer(async (req, res) => {
   if (path.startsWith('/tournaments')) {
     if (!needAuth()) return;
     if (req.method === 'GET' && path === '/tournaments') {
+      if (mode === 'rooms') return json(res, 200, { data: { open: [], closed: [] } });
       return json(res, 200, { data: { open: tournaments.filter((t) => !t.settled).map((t) => tSummary(t, user)), closed: tournaments.filter((t) => t.settled).map((t) => tSummary(t, user)) } });
     }
-    const tm = path.match(/^\/tournaments\/(\d+)(?:\/(play))?$/);
+    const tm = path.match(/^\/tournaments\/(\d+)(?:\/(play|join|leave))?$/);
     const t = tm && tournaments.find((x) => x.id === Number(tm[1]));
     if (!t) return json(res, 404, { message: 'Not found.' });
 
     if (req.method === 'GET' && !tm[2]) {
       const rows = standings(t);
-      return json(res, 200, { data: { ...tSummary(t, user), leaderboard: rows.slice(0, 25).map((r, i) => ({ rank: i + 1, user_id: r.e ? r.e.user.id : -(i + 1), username: r.username, level: r.level, best_score: r.best, best_correct: r.correct, prize_points: prizeFor(t, i, rows.length) })) } });
+      return json(res, 200, { data: { ...tSummary(t, user), leaderboard: rows.slice(0, 25).map((r, i) => ({ rank: i + 1, user_id: r.e ? r.e.user.id : -(i + 1), username: r.username, level: r.level, best_score: r.best, best_correct: r.correct, prize_points: t.stake > 0 ? 0 : prizeFor(t, i, rows.length), prize_coins: t.stake > 0 ? t.paid?.get(r.e?.user.id) ?? 0 : 0 })) } });
+    }
+    if (req.method === 'POST' && tm[2] === 'join') {
+      if (!walletOnly()) return;
+      if (t.stake <= 0) return json(res, 409, { error: 'free_tournament', message: 'This tournament is free. Just play.' });
+      if (t.settled || now() >= t.endsAt) return json(res, 409, { error: 'tournament_not_open', message: 'This tournament is not open.' });
+      if (t.joined.has(user.id)) return json(res, 409, { error: 'already_joined', message: 'You have already joined.' });
+      if (t.maxP > 0 && t.joined.size >= t.maxP) return json(res, 409, { error: 'tournament_full', message: 'This tournament is full.' });
+      if (!money.debit(user, t.stake, 'stake', `${t.name} entry`)) return json(res, 402, { error: 'insufficient_balance', message: 'Your balance is too low for this stake.' });
+      t.joined.set(user.id, { user });
+      return json(res, 200, { data: tSummary(t, user) });
+    }
+    if (req.method === 'POST' && tm[2] === 'leave') {
+      if (!walletOnly()) return;
+      if (!t.joined.has(user.id)) return json(res, 409, { error: 'not_joined', message: 'You have not joined this tournament.' });
+      if (tStarted(t) || t.entries.has(user.id)) return json(res, 409, { error: 'already_started', message: 'This tournament has started, so you can no longer leave.' });
+      t.joined.delete(user.id);
+      money.credit(user, t.stake, 'refund', `Left ${t.name}`);
+      return json(res, 200, { data: tSummary(t, user) });
     }
     if (req.method === 'POST' && tm[2] === 'play') {
       if (!walletOnly()) return;
+      if (t.stake > 0 && !t.joined.has(user.id)) return json(res, 403, { error: 'join_first', message: 'Join this tournament to play it.' });
+      if (t.stake > 0 && !tStarted(t)) return json(res, 409, { error: 'waiting_for_players', message: 'Waiting for more players to join before it starts.' });
+      if (mode === 'rooms') return json(res, 409, { error: 'tournaments_off', message: 'Tournaments are switched off right now. Try a prize room.' });
       if (t.settled || now() >= t.endsAt) return json(res, 409, { error: 'tournament_not_open', message: 'This tournament is not open.' });
       if (activeDuelOf(user)) return json(res, 409, { error: 'duel_in_progress', message: 'Finish your duel before starting a solo round.' });
       const open = [...sessions.values()].find((x) => x.user === user && x.status === 'active');
@@ -667,6 +824,98 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'GET' && path === '/wallet') {
+    if (!needAuth()) return;
+    return json(res, 200, { data: { balance: user.balance ?? 0, symbol: process.env.COIN_SYMBOL || 'coins', stakes: { duel: activeStakes('duel'), room: activeStakes('room') }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, history: (user.ledger ?? []).slice(0, 30) } });
+  }
+
+  if (path.startsWith('/rooms')) {
+    if (!needAuth()) return;
+    roomTick();
+    if (req.method === 'GET' && path === '/rooms') {
+      const mine = activeRoomOf(user);
+      return json(res, 200, { data: {
+        mine: mine ? roomSummary(mine, user) : null,
+        open: rooms.filter((r) => r.status === 'open').map((r) => roomSummary(r, user)),
+        recent: rooms.filter((r) => (r.status === 'settled' || r.status === 'cancelled') && r.players.some((p) => p.user === user)).slice(-5).reverse().map((r) => roomSummary(r, user)),
+        stakes: activeStakes('room'), limits: { min_players: roomLimits.min, max_players: roomLimits.max }, fee_percent: RCFG.feePct, prize_shares: RCFG.shares,
+      } });
+    }
+    if (req.method === 'POST' && path === '/rooms/join') {
+      if (!walletOnly()) return;
+      const stake = Number(body.stake);
+      if (!activeStakes('room').includes(stake)) return json(res, 422, { error: 'invalid_stake', message: 'Pick one of the available stakes.' });
+      const rcat = categories.find((c) => c.slug === body.category);
+      if (!rcat) return json(res, 422, { error: 'unknown_category', message: 'That category does not exist.' });
+      if (questions.filter((q) => q.category === rcat.slug && q.status === 'published').length < DCFG.minQuestions) return json(res, 422, { error: 'not_enough_questions', message: 'There are not enough questions in that category to open a room yet.' });
+      if (activeRoomOf(user)) return json(res, 409, { error: 'already_in_room', message: 'You are already in a room. Finish it before joining another.' });
+      if (!money.debit(user, stake, 'stake', 'Joined a room')) return json(res, 402, { error: 'insufficient_balance', message: 'Your balance is too low for this stake.' });
+      if (mode === 'tournaments') { money.credit(user, stake, 'refund', 'Rooms are off'); return json(res, 409, { error: 'rooms_off', message: 'Prize rooms are switched off right now.' }); }
+      let r = rooms.find((x) => x.status === 'open' && x.stake === stake && x.category.slug === rcat.slug && x.players.length < x.max && now() < x.fillEnds);
+      if (!r) { r = { id: nextRoom++, stake, category: rcat, min: roomLimits.min, max: roomLimits.max, status: 'open', players: [], createdAt: now(), fillEnds: now() + RCFG.fill }; rooms.push(r); }
+      r.players.push({ user, bot: false });
+      if (r.players.length >= r.max) roomStart(r);
+      return json(res, 201, { data: roomSummary(r, user) });
+    }
+    const rm = path.match(/^\/rooms\/(\d+)(?:\/(leave|play))?$/);
+    const room = rm && rooms.find((x) => x.id === Number(rm[1]));
+    if (!room) return json(res, 404, { message: 'Not found.' });
+    if (req.method === 'GET' && !rm[2]) return json(res, 200, { data: roomSummary(room, user) });
+    if (!walletOnly()) return;
+    if (req.method === 'POST' && rm[2] === 'leave') {
+      if (room.status !== 'open') return json(res, 409, { error: 'room_started', message: 'This room has already started, so the stake cannot be returned.' });
+      const i = room.players.findIndex((p) => p.user === user);
+      if (i >= 0) { room.players.splice(i, 1); money.credit(user, room.stake, 'refund', 'Left the room'); if (!room.players.some((p) => !p.bot)) room.status = 'cancelled'; }
+      return json(res, 200, { data: { left: true } });
+    }
+    if (req.method === 'POST' && rm[2] === 'play') {
+      if (!room.players.some((p) => p.user === user)) return json(res, 403, { error: 'not_in_room', message: 'You are not in this room.' });
+      if (room.status !== 'running' || now() >= room.endsAt) return json(res, 409, { error: 'room_not_running', message: 'This room is not running.' });
+      const e = room.t.entries.get(user.id);
+      if (e.attempts >= 1) return json(res, 409, { error: 'no_attempts_left', message: 'You have used all your attempts in this tournament.' });
+      e.attempts++;
+      const sess = { id: nextSession++, user, category: room.category.slug, status: 'active', endReason: null, bank: CFG.initial, issuedAt: now(), qid: null, order: [], score: 0, streak: 0, best: 0, correct: 0, wrong: 0, xpAwarded: 0, pointsAwarded: 0, asked: new Set(), tournament: room.t, deadline: room.endsAt };
+      issue(sess);
+      sessions.set(sess.id, sess);
+      return json(res, 201, { data: state(sess) });
+    }
+  }
+
+  if (req.method === 'GET' && path === '/settings') {
+    if (!needAuth()) return;
+    return json(res, 200, { data: { competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max } } });
+  }
+
+  if (path === '/admin/settings' || path === '/admin/settings/rooms' || path === '/admin/settings/mode' || path === '/admin/settings/tournaments' || path === '/admin/settings/stakes') {
+    if (!needAuth()) return;
+    if (!isAdmin(user)) return json(res, 403, { error: 'forbidden', message: 'Admins only.' });
+    if (req.method === 'PUT' && path === '/admin/settings/mode') {
+      if (!['rooms', 'tournaments', 'both'].includes(body.mode)) return invalid({ mode: ['The selected mode is invalid.'] });
+      mode = body.mode;
+    } else if (req.method === 'PUT' && path === '/admin/settings/stakes') {
+      const kind = body.kind; const list = body.stakes;
+      if (!['duel', 'room'].includes(kind) || !Array.isArray(list)) return invalid({ stakes: ['Check the stake list.'] });
+      const amounts = list.map((x) => Number(x.amount));
+      if (amounts.some((a) => !Number.isInteger(a) || a < 1)) return invalid({ stakes: ['Each amount must be a whole number of 1 or more.'] });
+      if (new Set(amounts).size !== amounts.length) return invalid({ stakes: ['Each amount can only be listed once.'] });
+      if (kind === 'room' && !list.some((x) => x.enabled !== false)) return invalid({ stakes: ['Keep at least one room stake switched on.'] });
+      stakeRows[kind] = list.map((x) => ({ amount: Number(x.amount), enabled: x.enabled !== false })).sort((a, b) => a.amount - b.amount);
+    } else if (req.method === 'PUT' && path === '/admin/settings/tournaments') {
+      for (const k of ['daily', 'weekly', 'monthly']) {
+        const c = body[k] ?? {}; const stake = Number(c.stake), mn = Number(c.min_players), mx = Number(c.max_players ?? 0);
+        if (!(stake >= 0) || !(mn >= 2) || !(mx >= 0)) return invalid({ [k]: ['Check the stake and player numbers.'] });
+        if (mx > 0 && mx < mn) return invalid({ [k]: ['The player limit cannot be lower than the players needed.'] });
+        tEntry[k] = { stake, min_players: mn, max_players: mx };
+      }
+      for (const t of tournaments) if (!t.settled && t.joined.size === 0) applyEntry(t);
+    } else if (req.method === 'PUT') {
+      const min = Number(body.min_players), max = Number(body.max_players);
+      if (!(min >= 2 && max >= 2 && min <= 50 && max <= 50) || min > max) return invalid({ min_players: ['The minimum cannot be higher than the maximum.'] });
+      roomLimits.min = min; roomLimits.max = max;
+    }
+    return json(res, 200, { data: { stakes: stakeRows, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFees, rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
+  }
+
   if (path.startsWith('/duels')) {
     if (!needAuth()) return;
 
@@ -678,10 +927,14 @@ const server = http.createServer(async (req, res) => {
       const solo = [...sessions.values()].find((x) => x.user === user && x.status === 'active');
       if (solo && remaining(solo) > 0) return json(res, 409, { error: 'round_in_progress', message: 'Finish your solo round first.' });
       if (questions.filter((q) => q.category === cat.slug && q.status === 'published').length < DCFG.minQuestions) return json(res, 422, { error: 'not_enough_questions', message: 'This category does not have enough questions for a duel yet.' });
-      queue.set(user.id, { user, category: cat.slug, rating: user.duelRating, queuedAt: now(), lastSeen: now() });
+      const stake = Number(body.stake ?? 0);
+      if (!activeStakes('duel').includes(stake)) return json(res, 422, { error: 'invalid_stake', message: 'Pick one of the available stakes.' });
+      const old = queue.get(user.id); if (old) money.credit(user, old.stake, 'refund', 'Left the queue');
+      if (!money.debit(user, stake, 'stake', 'Duel queue')) return json(res, 402, { error: 'insufficient_balance', message: 'Your balance is too low for this stake.' });
+      queue.set(user.id, { user, category: cat.slug, stake, rating: user.duelRating, queuedAt: now(), lastSeen: now() });
       return json(res, 200, { data: snapshot(user) });
     }
-    if (req.method === 'DELETE' && path === '/duels/queue') { queue.delete(user.id); return json(res, 200, { data: { queue: null, duel: null } }); }
+    if (req.method === 'DELETE' && path === '/duels/queue') { const q = queue.get(user.id); if (q) money.credit(user, q.stake, 'refund', 'Left the queue'); queue.delete(user.id); return json(res, 200, { data: { queue: null, duel: null } }); }
     if (req.method === 'GET' && path === '/duels/active') return json(res, 200, { data: snapshot(user) });
 
     const dm = path.match(/^\/duels\/(\d+)(?:\/(answer|leave))?$/);

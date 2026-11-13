@@ -7,6 +7,8 @@ import { api } from '../lib/api';
 import { formatSpan, ordinal } from '../lib/format';
 import type { Tournament, TournamentType } from '../lib/types';
 import { useCountdown } from '../lib/useCountdown';
+import { useSettings } from '../store/settings';
+import { COIN } from '../config';
 
 export const TYPE_COLOR: Record<TournamentType, string> = { daily: COLORS.cyan, weekly: COLORS.violet, monthly: COLORS.amber };
 
@@ -14,6 +16,10 @@ export default function TournamentsPage() {
   const nav = useNavigate();
   const [data, setData] = useState<{ open: Tournament[]; closed: Tournament[]; at: number } | null>(null);
   const [failed, setFailed] = useState(false);
+  const mode = useSettings((s) => s.mode);
+  useEffect(() => {
+    useSettings.getState().load();
+  }, []);
 
   useEffect(() => {
     api
@@ -54,14 +60,24 @@ export default function TournamentsPage() {
           </div>
         )}
 
-        {data && data.open.length === 0 && (
+        {mode === 'rooms' && (
+          <div className="glass mt-6 p-6" role="status">
+            <p className="font-semibold">Tournaments are switched off right now</p>
+            <p className="mt-1 text-sm text-mute">Prize rooms are open instead.</p>
+            <Link to="/rooms" className="btn btn-primary mt-4">
+              Go to prize rooms
+            </Link>
+          </div>
+        )}
+
+        {mode !== 'rooms' && data && data.open.length === 0 && (
           <div className="glass mt-6 p-6">
             <p className="font-semibold">No tournament is open right now</p>
             <p className="mt-1 text-sm text-mute">Tournaments need a category with at least 20 live questions. Check back soon.</p>
           </div>
         )}
 
-        {data && data.open.length > 0 && (
+        {mode !== 'rooms' && data && data.open.length > 0 && (
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             {data.open.map((t) => (
               <OpenCard key={t.id} t={t} at={data.at} />
@@ -69,7 +85,7 @@ export default function TournamentsPage() {
           </div>
         )}
 
-        {data && data.closed.length > 0 && (
+        {mode !== 'rooms' && data && data.closed.length > 0 && (
           <>
             <h2 className="mb-3 mt-10 text-lg font-semibold text-ink/80">Latest results</h2>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -112,15 +128,30 @@ function OpenCard({ t, at }: { t: Tournament; at: number }) {
       <h2 className="mt-1 text-xl font-semibold">{t.name}</h2>
       <p className="text-sm text-mute">{t.category.name}</p>
 
-      <p className="mt-5 font-mono text-4xl font-semibold tabular-nums">{t.prize_pool.toLocaleString()}</p>
-      <p className="text-sm text-mute">points in the pool</p>
+      {t.stake > 0 ? (
+        <>
+          <p className="mt-5 font-mono text-4xl font-semibold tabular-nums">{t.stake.toLocaleString()}</p>
+          <p className="text-sm text-mute">{COIN} to enter</p>
+        </>
+      ) : (
+        <>
+          <p className="mt-5 font-mono text-4xl font-semibold tabular-nums">{t.prize_pool.toLocaleString()}</p>
+          <p className="text-sm text-mute">points in the pool</p>
+        </>
+      )}
 
       <p className="mt-4 text-sm text-mute">
         Ends in <span className="font-mono tabular-nums text-ink">{formatSpan(left)}</span>
       </p>
 
       <p className="mt-auto pt-4 text-sm">
-        {t.me ? (
+        {t.stake > 0 && !t.me ? (
+          <span className="text-mute">
+            {t.joined ?? 0} joined, {t.min_players} needed{t.max_players > 0 ? `, ${t.max_players} max` : ''}
+          </span>
+        ) : t.stake > 0 && !t.started ? (
+          <span className="text-mute">You are in. Waiting for players: {t.joined} of {t.min_players}</span>
+        ) : t.me ? (
           <span className="font-mono tabular-nums text-mute">
             {t.me.attempts_left} of {t.max_attempts} attempts left
             {t.me.rank ? <span style={{ color }}>, you are {ordinal(t.me.rank)}</span> : ''}
