@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Award, Bitcoin, ClipboardCheck, Globe, Goal, Lock, LogOut, Medal, Play, Swords, Trophy, Wallet } from 'lucide-react';
+import { Award, Bitcoin, ShieldCheck, Globe, Goal, Lock, LogOut, Medal, Play, Swords, Trophy, Users, Wallet } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { ConnectWallet } from '../components/ConnectWallet';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
-import { CATEGORY_STYLE, levelProgress, rankFor } from '../config';
+import { CATEGORY_STYLE, COIN, levelProgress, rankFor } from '../config';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../store/auth';
+import { useSettings } from '../store/settings';
 import { SiteFooter } from '../components/SiteFooter';
 import { QuestsPanel } from '../components/QuestsPanel';
 import { useCategories } from '../store/categories';
@@ -25,6 +26,10 @@ export default function LobbyPage() {
   const refresh = useAuth((s) => s.refresh);
   const disconnect = useAuth((s) => s.disconnect);
   const guest = user.is_guest;
+  const mode = useSettings((s) => s.mode);
+  useEffect(() => {
+    useSettings.getState().load();
+  }, []);
   const [connecting, setConnecting] = useState(false);
   const badges = useAchievements((s) => s.overview);
   const newBadges = badges ? badges.items.filter((b) => b.is_new).length : 0;
@@ -80,9 +85,9 @@ export default function LobbyPage() {
           <Wordmark />
           <div className="flex items-center gap-2">
             {user.is_admin && (
-              <Link to="/admin" className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Review questions">
-                <ClipboardCheck size={16} aria-hidden="true" />
-                <span className="hidden sm:inline">Review questions</span>
+              <Link to="/admin" className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Admin">
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span className="hidden sm:inline">Admin</span>
               </Link>
             )}
             {guest ? (
@@ -136,6 +141,13 @@ export default function LobbyPage() {
             <p className="font-mono text-3xl font-semibold tabular-nums">{user.points.toLocaleString()}</p>
             <p className="text-sm text-mute">points</p>
           </div>
+
+          {!guest && (
+            <div className="sm:border-l sm:border-white/10 sm:pl-6">
+              <p className="font-mono text-3xl font-semibold tabular-nums text-amber">{(user.balance ?? 0).toLocaleString()}</p>
+              <p className="text-sm text-mute">{COIN}</p>
+            </div>
+          )}
         </section>
 
         {guest && (
@@ -264,16 +276,31 @@ export default function LobbyPage() {
             )}
           </GatedTile>
 
+          {mode !== 'tournaments' && (
+          <GatedTile guest={guest} to="/rooms" onLocked={() => setConnecting(true)}>
+            <span className="grid size-11 place-items-center rounded-xl bg-amber/15 text-amber">
+              <Users size={22} aria-hidden="true" />
+            </span>
+            <div className="flex-1">
+              <p className="font-semibold">Prize rooms</p>
+              <p className="text-sm text-mute">5 to 10 players stake {COIN}. Top three win.</p>
+            </div>
+            {guest && <Lock size={18} className="text-mute" aria-label="Needs a wallet" />}
+          </GatedTile>
+          )}
+
+          {mode !== 'rooms' && (
           <GatedTile guest={guest} to="/tournaments" onLocked={() => setConnecting(true)}>
             <span className="grid size-11 place-items-center rounded-xl bg-amber/15 text-amber">
               <Trophy size={22} aria-hidden="true" />
             </span>
             <div className="flex-1">
               <p className="font-semibold">Tournaments</p>
-              <p className="text-sm text-mute">Daily, weekly and monthly. Win points.</p>
+              <p className="text-sm text-mute">Daily, weekly and monthly events. Free or staked.</p>
             </div>
             {guest && <Lock size={18} className="text-mute" aria-label="Needs a wallet" />}
           </GatedTile>
+          )}
 
           <Link to="/achievements" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
             <span className="grid size-11 place-items-center rounded-xl bg-violet/15 text-violet">

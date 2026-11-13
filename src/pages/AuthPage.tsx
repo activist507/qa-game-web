@@ -41,7 +41,7 @@ export default function AuthPage() {
       <Backdrop />
       <main className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_460px] lg:gap-16">
         <section className="flex flex-col items-center text-center lg:items-start lg:text-left">
-          <Link to="/home" aria-label="Back to the home page" className="inline-block mb-8 lg:mb-14">
+          <Link to="/home" aria-label="Back to the home page" className="mb-6 inline-flex min-h-11 items-center lg:mb-12">
             <Wordmark />
           </Link>
           <DemoRing />

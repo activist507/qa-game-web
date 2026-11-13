@@ -16,7 +16,7 @@ interface DuelStore {
   /** True once the first status check has come back, so the page knows what to draw. */
   ready: boolean;
 
-  join: (category: string) => Promise<void>;
+  join: (category: string, stake?: number) => Promise<void>;
   cancel: () => Promise<void>;
   poll: () => Promise<void>;
   answer: (optionId: number) => Promise<void>;
@@ -39,10 +39,10 @@ const initial = {
 export const useDuel = create<DuelStore>((set, get) => ({
   ...initial,
 
-  join: async (category) => {
+  join: async (category, stake = 0) => {
     set({ ...initial, ready: true, busy: true });
     try {
-      const { data } = await api.duelJoin(category);
+      const { data } = await api.duelJoin(category, stake);
       set({ queue: data.queue, duel: data.duel, receivedAt: performance.now(), busy: false });
     } catch (e) {
       set({ busy: false, error: e instanceof ApiError ? e.message : 'Something went wrong. Try again.' });

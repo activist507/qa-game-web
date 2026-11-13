@@ -9,14 +9,14 @@ export function SiteFooter() {
         <p>
           © {new Date().getFullYear()} {APP_NAME}. Points are for fun and have no cash value.
         </p>
-        <nav aria-label="Footer" className="flex gap-5">
-          <Link to="/about" className="hover:text-ink">
+        <nav aria-label="Footer" className="flex gap-2">
+          <Link to="/about" className="inline-flex min-h-11 items-center px-2 hover:text-ink">
             About
           </Link>
-          <Link to="/contact" className="hover:text-ink">
+          <Link to="/contact" className="inline-flex min-h-11 items-center px-2 hover:text-ink">
             Contact
           </Link>
-          <Link to="/leaderboard" className="hover:text-ink">
+          <Link to="/leaderboard" className="inline-flex min-h-11 items-center px-2 hover:text-ink">
             Leaderboard
           </Link>
         </nav>

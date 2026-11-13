@@ -5,7 +5,7 @@ import { SiteFooter } from './SiteFooter';
 import { Wordmark } from './Wordmark';
 import { useAuth } from '../store/auth';
 
-const linkClass = ({ isActive }: { isActive: boolean }) => `rounded-lg px-2 py-2 text-sm font-medium sm:px-3 transition-colors hover:text-ink ${isActive ? 'text-ink' : 'text-mute'}`;
+const linkClass = ({ isActive }: { isActive: boolean }) => `hidden min-h-10 items-center rounded-lg px-2 py-2 min-[420px]:inline-flex text-sm font-medium sm:px-3 transition-colors hover:text-ink ${isActive ? 'text-ink' : 'text-mute'}`;
 
 /** Header and footer for pages anyone can open: home, about and contact. */
 export function PublicLayout({ children }: { children: ReactNode }) {
@@ -15,7 +15,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
     <>
       <Backdrop />
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 pt-5 sm:px-6">
-        <Link to="/home" aria-label="Home">
+        <Link to="/home" aria-label="Home" className="inline-flex min-h-11 items-center">
           <Wordmark />
         </Link>
         <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
@@ -34,8 +34,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
               <span className="hidden sm:inline">Open lobby</span>
             </Link>
           ) : (
-            <Link to="/login" className="btn btn-primary min-h-10 px-4 text-sm">
-              Connect wallet
+            <Link to="/login" className="btn btn-primary min-h-10 px-3 text-sm sm:px-4">
+              <span className="min-[420px]:hidden">Connect</span>
+              <span className="hidden min-[420px]:inline">Connect wallet</span>
             </Link>
           )}
         </nav>
