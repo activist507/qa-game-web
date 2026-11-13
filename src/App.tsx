@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Backdrop } from './components/Backdrop';
 import AboutPage from './pages/AboutPage';
@@ -21,9 +21,33 @@ import PlayerPage from './pages/PlayerPage';
 import ResultsPage from './pages/ResultsPage';
 import { useAuth } from './store/auth';
 
+/** Shown when the server is unreachable. The saved sign-in is kept and retried, never thrown away. */
+function Offline() {
+  const [busy, setBusy] = useState(false);
+  async function retry() {
+    setBusy(true);
+    useAuth.setState({ status: 'loading' });
+    await useAuth.getState().init();
+    setBusy(false);
+  }
+  return (
+    <>
+      <Backdrop />
+      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center px-4 text-center">
+        <h1 className="text-2xl font-bold tracking-tight">Can&apos;t reach the server</h1>
+        <p className="mt-2 text-mute">You are still signed in. Check your connection, then try again. It also retries by itself when you are back online.</p>
+        <button onClick={retry} disabled={busy} className="btn btn-primary mt-6 min-h-12 px-6">
+          {busy ? 'Trying…' : 'Try again'}
+        </button>
+      </main>
+    </>
+  );
+}
+
 function RequireAuth() {
   const status = useAuth((s) => s.status);
   if (status === 'loading') return <Backdrop />;
+  if (status === 'offline') return <Offline />;
   // Everyone is at least a guest, so "out" only means the API could not be reached.
   if (status === 'out') return <Navigate to="/home" replace />;
   return <Outlet />;
@@ -34,12 +58,27 @@ function Root() {
   const status = useAuth((s) => s.status);
   const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
   if (status === 'loading') return <Backdrop />;
+  if (status === 'offline') return <Offline />;
   return wallet ? <LobbyPage /> : <HomePage />;
 }
 
 export default function App() {
   useEffect(() => {
     useAuth.getState().init();
+    // Coming back online, or back to this tab, retries a sign-in that could not reach the server.
+    const retry = () => {
+      if (useAuth.getState().status === 'offline') {
+        useAuth.setState({ status: 'loading' });
+        useAuth.getState().init();
+      }
+    };
+    const onVisible = () => document.visibilityState === 'visible' && retry();
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   return (

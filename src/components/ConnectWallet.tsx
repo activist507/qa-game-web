@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Wallet as WalletIcon } from 'lucide-react';
 import type { Wallet } from '@wallet-standard/base';
 import { ApiError } from '../lib/api';
+import { connectUrl, handlePhantomReturn } from '../lib/phantomLink';
 import { isMobile, listWallets, onWalletsChange, phantomLink } from '../lib/wallet';
 import { useAuth } from '../store/auth';
 
@@ -10,6 +11,40 @@ export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
   const [wallets, setWallets] = useState<Wallet[]>(() => listWallets());
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Phone flow: Phantom sends the player back here after each of its two short trips.
+  const [phone, setPhone] = useState<{ kind: 'working' } | { kind: 'sign'; address: string; signUrl: string } | null>(() => (new URLSearchParams(window.location.search).get('phantom') ? { kind: 'working' } : null));
+
+  const box = useRef<HTMLDivElement>(null);
+  // On a phone the card sits below the hero, so bring it into view when Phantom sends the player back.
+  useEffect(() => {
+    if (phone || error) box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [phone, error]);
+
+  useEffect(() => {
+    const returning = handlePhantomReturn(window.location.search);
+    if (!returning) return;
+    let live = true;
+    returning.then(async (r) => {
+      if (!live) return;
+      window.history.replaceState(null, '', '/login');
+      if (r.kind === 'sign') return setPhone(r);
+      if (r.kind === 'error') {
+        setPhone(null);
+        return setError(r.message);
+      }
+      try {
+        await useAuth.getState().connectWithProof({ address: r.address, nonce: r.nonce, signature: r.signature });
+        onConnected?.();
+      } catch (e) {
+        setPhone(null);
+        setError(e instanceof ApiError ? e.fieldErrors.signature?.[0] ?? e.fieldErrors.nonce?.[0] ?? e.message : 'Could not finish signing in. Try again.');
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const sync = () => setWallets(listWallets());
@@ -31,8 +66,31 @@ export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
     }
   }
 
+  if (phone?.kind === 'working') {
+    return (
+      <p ref={box as never} role="status" className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-mute">
+        Finishing sign-in…
+      </p>
+    );
+  }
+
+  if (phone?.kind === 'sign') {
+    return (
+      <div ref={box}>
+        <p className="rounded-xl border border-mint/40 bg-mint/10 p-4 text-sm text-mint" role="status">
+          Wallet shared: {phone.address.slice(0, 4)}…{phone.address.slice(-4)}
+        </p>
+        <p className="mt-3 text-sm text-mute">One last step. Phantom opens to sign a free message that proves this wallet is yours, then brings you straight back here.</p>
+        <a href={phone.signUrl} className="btn btn-primary mt-4 min-h-12 w-full">
+          Confirm in Phantom
+        </a>
+        <p className="mt-4 text-xs text-mute">Signing a message is free and never moves funds.</p>
+      </div>
+    );
+  }
+
   return (
-    <div>
+    <div ref={box}>
       {wallets.length > 0 ? (
         <ul className="space-y-2" aria-label="Wallets">
           {wallets.map((w) => (
@@ -46,16 +104,23 @@ export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
           ))}
         </ul>
       ) : (
-        <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-mute">
-          <p className="font-semibold text-ink">No Solana wallet found in this browser.</p>
-          {isMobile() ? (
-            <p className="mt-2">
-              Open this page inside the Phantom app to connect.{' '}
+        isMobile() ? (
+          <div>
+            <button onClick={() => (window.location.href = connectUrl())} className="btn btn-primary min-h-12 w-full gap-3">
+              <WalletIcon size={20} aria-hidden="true" />
+              Connect Phantom
+            </button>
+            <p className="mt-3 text-sm text-mute">Phantom opens for a moment to share your wallet, then sends you straight back here, in this browser.</p>
+            <p className="mt-2 text-xs text-mute">
+              Prefer to stay inside the Phantom app?{' '}
               <a href={phantomLink()} className="text-cyan underline-offset-4 hover:underline">
-                Open in Phantom
+                Open this site in Phantom
               </a>
             </p>
-          ) : (
+          </div>
+        ) : (
+          <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-mute">
+            <p className="font-semibold text-ink">No Solana wallet found in this browser.</p>
             <p className="mt-2">
               Install{' '}
               <a href="https://phantom.app/download" target="_blank" rel="noreferrer" className="text-cyan underline-offset-4 hover:underline">
@@ -63,8 +128,8 @@ export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
               </a>{' '}
               or another Solana wallet, then reload this page.
             </p>
-          )}
-        </div>
+          </div>
+        )
       )}
       {error && (
         <p role="alert" className="mt-3 rounded-lg border border-hot/40 bg-hot/10 px-3 py-2 text-sm text-hot">
