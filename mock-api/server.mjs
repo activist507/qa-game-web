@@ -46,7 +46,14 @@ const WEB = process.env.MOCK_WEB || 'http://localhost:5173';
 const users = new Map(); // key -> user
 const nonces = new Map();
 let nextLedger = 1;
-let houseFees = 0;
+const feeLog = [];
+const houseFeesTotal = () => feeLog.reduce((a, f) => a + f.amount, 0);
+function recordFee(amount, source, id, label, at = Date.now()) { if (amount > 0) feeLog.push({ id: feeLog.length + 1, amount, source, game_id: id, label, created_at: new Date(at).toISOString() }); }
+// Sample history for trying the Earnings page: MOCK_SEED_FEES=1
+if (process.env.MOCK_SEED_FEES) {
+  const day = 86400000; const now0 = Date.now();
+  [[20, 'duel', 11, '1v1 duel, stake 100', 0], [50, 'room', 4, 'Room, Football, stake 500', 0], [100, 'duel', 12, '1v1 duel, stake 500', 2], [95, 'tournament', 3, 'Daily tournament, stake 500', 3], [20, 'duel', 13, '1v1 duel, stake 100', 9], [250, 'room', 5, 'Room, Crypto, stake 1,000', 14], [500, 'tournament', 2, 'Weekly tournament, stake 5,000', 21]].forEach(([a, s2, id, l, d]) => recordFee(a, s2, id, l, now0 - d * day - 3600000));
+}
 const stakeRows = { duel: [100, 500, 1000, 5000].map((amount) => ({ amount, enabled: true })), room: [100, 500, 1000, 5000].map((amount) => ({ amount, enabled: true })) };
 const activeStakes = (kind) => { const a = stakeRows[kind].filter((x) => x.enabled).map((x) => x.amount); return kind === 'duel' ? [0, ...a] : a; };
 const roomLimits = { min: 5, max: 10 };
@@ -373,7 +380,7 @@ function settle(d) {
   }
   // Stakes are held until the duel ends: the winner takes both minus the fee; a draw returns each stake minus its share of the fee.
   if (d.stake > 0) {
-    houseFees += d.fee;
+    recordFee(d.fee, 'duel', d.id, `1v1 duel, stake ${d.stake.toLocaleString()}`);
     if (cmp === 0) { for (const r of d.runs) money.credit(r.user, d.stake - d.fee / 2, 'refund', 'Duel drawn'); }
     else money.credit((cmp > 0 ? a : b).user, d.stake * 2 - d.fee, 'prize', 'Duel won');
   }
@@ -482,7 +489,7 @@ function settleStaked(t) {
     t.refunded = true;
     return;
   }
-  houseFees += tFee(t.stake) * t.joined.size;
+  recordFee(tFee(t.stake) * t.joined.size, 'tournament', t.id, `${t.type[0].toUpperCase()}${t.type.slice(1)} tournament, stake ${t.stake.toLocaleString()}`);
   const prizes = coinPrizes(t);
   t.paid = new Map();
   rows.slice(0, 3).forEach((r, i) => { const amt = prizes[i] ?? 0; if (r.e) { money.credit(r.e.user, amt, 'prize', `${t.name}, rank ${i + 1}`); t.paid.set(r.e.user.id, amt); } });
@@ -553,7 +560,7 @@ function roomSettle(r) {
   const ranked = r.players.filter((p) => p.score > 0).sort((a, b) => b.score - a.score);
   r.t.settled = true;
   if (ranked.length < RCFG.minScorers) { roomCancel(r, 'Not enough players finished a round'); return; }
-  r.fee = entryFee(r.stake) * r.players.length; houseFees += r.fee;
+  r.fee = entryFee(r.stake) * r.players.length; recordFee(r.fee, 'room', r.id, `Room, ${r.category.name}, stake ${r.stake.toLocaleString()}`);
   const prizes = roomSplit((r.stake - entryFee(r.stake)) * r.players.length, RCFG.shares.slice(0, ranked.length));
   ranked.forEach((p, i) => { p.rank = i + 1; p.payout = prizes[i] ?? 0; if (!p.bot) money.credit(p.user, p.payout, 'prize', `Room prize, rank ${i + 1}`); });
   r.status = 'settled';
@@ -657,7 +664,7 @@ const server = http.createServer(async (req, res) => {
   }
 
 
-  if (path.startsWith('/admin') && !path.startsWith('/admin/settings')) {
+  if (path.startsWith('/admin') && !path.startsWith('/admin/settings') && !path.startsWith('/admin/earnings')) {
     if (!needAuth()) return;
     if (!isAdmin(user)) return json(res, 403, { error: 'forbidden', message: 'Admins only.' });
     const adminShape = (q) => ({
@@ -729,6 +736,23 @@ const server = http.createServer(async (req, res) => {
     if (!b.website) contactMessages.unshift({ id: nextMessage++, name: b.name.trim(), email: b.email, message: b.message.trim(), created_at: new Date().toISOString(), read: false });
     return json(res, 201, { data: { received: true } });
   }
+  if (path === '/admin/earnings' || path === '/admin/earnings/export') {
+    if (!needAuth()) return;
+    if (!isAdmin(user)) return json(res, 403, { message: 'Forbidden.' });
+    const src = url.searchParams.get('source'), from = url.searchParams.get('from'), to = url.searchParams.get('to');
+    const view = feeLog.filter((f) => (!src || f.source === src) && (!from || f.created_at >= new Date(from).toISOString()) && (!to || f.created_at <= new Date(`${to}T23:59:59`).toISOString())).sort((a, b) => b.id - a.id);
+    if (path.endsWith('/export')) {
+      res.writeHead(200, { 'Content-Type': 'text/csv', 'Access-Control-Allow-Origin': '*' });
+      return res.end(['id,date_utc,source,game_id,game,fee_coins', ...view.map((f) => [f.id, f.created_at, f.source, f.game_id, `"${f.label}"`, f.amount].join(','))].join('\n') + '\n');
+    }
+    const sum = (a) => a.reduce((x, f) => x + f.amount, 0);
+    const since = (days) => feeLog.filter((f) => Date.parse(f.created_at) >= new Date().setHours(0, 0, 0, 0) - (days - 1) * 86400000);
+    const daily = Array.from({ length: 30 }, (_, i) => { const day = new Date(Date.now() - (29 - i) * 86400000).toISOString().slice(0, 10); return { date: day, total: sum(feeLog.filter((f) => f.created_at.slice(0, 10) === day)) }; });
+    const page = Math.max(1, Number(url.searchParams.get('page')) || 1), per = 25;
+    const by = (s) => ({ total: sum(view.filter((f) => f.source === s)), games: view.filter((f) => f.source === s).length });
+    return json(res, 200, { data: { symbol: process.env.COIN_SYMBOL || 'coins', totals: { all_time: sum(feeLog), today: sum(since(1)), last_7_days: sum(since(7)), last_30_days: sum(since(30)), filtered: sum(view) }, by_source: { duel: by('duel'), room: by('room'), tournament: by('tournament') }, daily, entries: view.slice((page - 1) * per, page * per), meta: { page, last_page: Math.max(1, Math.ceil(view.length / per)), total: view.length } } });
+  }
+
   if (path.startsWith('/admin/messages')) {
     if (!needAuth()) return;
     if (!isAdmin(user)) return json(res, 403, { message: "This action is unauthorized." });
@@ -913,7 +937,7 @@ const server = http.createServer(async (req, res) => {
       if (!(min >= 2 && max >= 2 && min <= 50 && max <= 50) || min > max) return invalid({ min_players: ['The minimum cannot be higher than the maximum.'] });
       roomLimits.min = min; roomLimits.max = max;
     }
-    return json(res, 200, { data: { stakes: stakeRows, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFees, rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
+    return json(res, 200, { data: { stakes: stakeRows, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFeesTotal(), rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
   }
 
   if (path.startsWith('/duels')) {

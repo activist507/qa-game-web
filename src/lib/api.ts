@@ -1,4 +1,4 @@
-import type { StakeKind, StakeRow, TournamentEntrySettings, AdminSettings, AppSettings, CompetitionMode, RoomSummary, RoomsOverview, WalletInfo, AdminContactMessage, AdminMessages, AchievementsOverview, ContactPayload, PublicStats, Board, BoardPeriod, PlayerProfile, QuestClaim, QuestsOverview, Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
+import type { EarningSource, Earnings, StakeKind, StakeRow, TournamentEntrySettings, AdminSettings, AppSettings, CompetitionMode, RoomSummary, RoomsOverview, WalletInfo, AdminContactMessage, AdminMessages, AchievementsOverview, ContactPayload, PublicStats, Board, BoardPeriod, PlayerProfile, QuestClaim, QuestsOverview, Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
 
 // VITE_API_BASE is the full API address in production (for example https://api.example.com/api).
 // Empty or unset means "same site", which the dev server proxies to Laravel.
@@ -145,6 +145,29 @@ export const api = {
   rooms: () => request<{ data: RoomsOverview }>('GET', '/rooms'),
   room: (id: number) => request<{ data: RoomSummary }>('GET', `/rooms/${id}`),
   roomJoin: (stake: number, category: string) => request<{ data: RoomSummary }>('POST', '/rooms/join', { stake, category }),
+  adminEarnings: (q: { source?: EarningSource | ''; from?: string; to?: string; page?: number }) => {
+    const p = new URLSearchParams();
+    if (q.source) p.set('source', q.source);
+    if (q.from) p.set('from', q.from);
+    if (q.to) p.set('to', q.to);
+    if (q.page && q.page > 1) p.set('page', String(q.page));
+    return request<{ data: Earnings }>('GET', `/admin/earnings${p.size ? `?${p}` : ''}`);
+  },
+  /** The CSV needs the sign-in header, so it is fetched and saved rather than opened as a link. */
+  adminEarningsCsv: async (q: { source?: EarningSource | ''; from?: string; to?: string }) => {
+    const p = new URLSearchParams();
+    if (q.source) p.set('source', q.source);
+    if (q.from) p.set('from', q.from);
+    if (q.to) p.set('to', q.to);
+    const res = await fetch(`${BASE}/admin/earnings/export${p.size ? `?${p}` : ''}`, { headers: { Accept: 'text/csv', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+    if (!res.ok) throw new ApiError(res.status, null, 'Could not export. Try again.');
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wikkirush-earnings-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
   adminSetStakes: (kind: StakeKind, stakes: StakeRow[]) => request<{ data: AdminSettings }>('PUT', '/admin/settings/stakes', { kind, stakes }),
   roomLeave: (id: number) => request<{ data: { left: boolean } }>('POST', `/rooms/${id}/leave`),
   roomPlay: (id: number) => request<{ data: SessionState }>('POST', `/rooms/${id}/play`),

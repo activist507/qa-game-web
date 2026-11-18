@@ -418,6 +418,24 @@ export interface StakeRow {
   amount: number;
   enabled: boolean;
 }
+export type EarningSource = 'duel' | 'room' | 'tournament';
+export interface EarningRow {
+  id: number;
+  amount: number;
+  source: EarningSource;
+  game_id: number | null;
+  label: string;
+  created_at: string;
+}
+export interface Earnings {
+  symbol: string;
+  totals: { all_time: number; today: number; last_7_days: number; last_30_days: number; filtered: number };
+  by_source: Record<EarningSource, { total: number; games: number }>;
+  daily: Array<{ date: string; total: number }>;
+  entries: EarningRow[];
+  meta: { page: number; last_page: number; total: number };
+}
+
 export type StakeKind = 'duel' | 'room';
 
 export interface AdminSettings {

@@ -223,7 +223,12 @@ export default function AdminSettingsPage() {
               </div>
               <div>
                 <dt className="text-mute">Fees collected so far</dt>
-                <dd className="font-mono text-lg tabular-nums">{data.house_fees_total.toLocaleString()} {data.symbol}</dd>
+                <dd className="font-mono text-lg tabular-nums">
+                  {data.house_fees_total.toLocaleString()} {data.symbol}
+                </dd>
+                <Link to="/admin/earnings" className="text-sm text-cyan underline-offset-4 hover:underline">
+                  See every fee
+                </Link>
               </div>
               <div>
                 <dt className="text-mute">Rooms open or running</dt>

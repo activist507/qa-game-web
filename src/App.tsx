@@ -9,6 +9,7 @@ import HomePage from './pages/HomePage';
 import DuelPage from './pages/DuelPage';
 import AdminSettingsPage from './pages/AdminSettingsPage';
 import AdminStakesPage from './pages/AdminStakesPage';
+import AdminEarningsPage from './pages/AdminEarningsPage';
 import RoomsPage from './pages/RoomsPage';
 import TournamentPage from './pages/TournamentPage';
 import TournamentsPage from './pages/TournamentsPage';
@@ -103,6 +104,7 @@ export default function App() {
           <Route path="/admin" element={<AdminPage />} />
  <Route path="/admin/settings" element={<AdminSettingsPage />} />
           <Route path="/admin/stakes" element={<AdminStakesPage />} />
+          <Route path="/admin/earnings" element={<AdminEarningsPage />} />
           <Route path="/admin/messages" element={<AdminMessagesPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
