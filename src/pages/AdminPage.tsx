@@ -260,6 +260,9 @@ function Review() {
           <Link to="/admin/stakes" className="btn btn-ghost min-h-10 px-3 text-sm">
             Stakes
           </Link>
+          <Link to="/admin/earnings" className="btn btn-ghost min-h-10 px-3 text-sm">
+            Earnings
+          </Link>
           <Link to="/admin/messages" className="btn btn-ghost min-h-10 px-3 text-sm">
             Messages
           </Link>
