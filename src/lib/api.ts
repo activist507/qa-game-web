@@ -1,9 +1,10 @@
-import type { EarningSource, Earnings, StakeKind, StakeRow, TournamentEntrySettings, AdminSettings, AppSettings, CompetitionMode, RoomSummary, RoomsOverview, WalletInfo, AdminContactMessage, AdminMessages, AchievementsOverview, ContactPayload, PublicStats, Board, BoardPeriod, PlayerProfile, QuestClaim, QuestsOverview, Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
+import type { Referrals, EarningSource, Earnings, StakeKind, StakeRow, TournamentEntrySettings, AdminSettings, AppSettings, CompetitionMode, RoomSummary, RoomsOverview, WalletInfo, AdminContactMessage, AdminMessages, AchievementsOverview, ContactPayload, PublicStats, Board, BoardPeriod, PlayerProfile, QuestClaim, QuestsOverview, Tournament, TournamentDetail, DuelSnapshot, DuelState, AdminList, AdminOption, AdminQuestion, AdminStat, AdminStatus, AnswerResult, Category, SessionState, User } from './types';
 
 // VITE_API_BASE is the full API address in production (for example https://api.example.com/api).
 // Empty or unset means "same site", which the dev server proxies to Laravel.
 const BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || '/api').replace(/\/+$/, '');
 export const API_BASE = BASE;
+import { clearRef, getRef } from './referral';
 const TOKEN_KEY = 'qa_token';
 
 let token: string | null = null;
@@ -101,7 +102,14 @@ export interface AdminQuestionPatch {
 export const api = {
   guest: () => request<AuthResponse>('POST', '/auth/guest'),
   walletNonce: (address: string) => request<{ nonce: string; message: string }>('POST', '/auth/wallet/nonce', { address }),
-  walletVerify: (p: { address: string; nonce: string; signature: string }) => request<AuthResponse>('POST', '/auth/wallet/verify', p),
+  walletVerify: async (p: { address: string; nonce: string; signature: string }) => {
+    // A friend's invite code rides along, and only counts if this sign-in creates the account.
+    const res = await request<AuthResponse>('POST', '/auth/wallet/verify', { ...p, ref: getRef() });
+    clearRef();
+    return res;
+  },
+  referrals: () => request<{ data: Referrals }>('GET', '/referrals'),
+  adminSetReferral: (percent: number) => request<{ data: AdminSettings }>('PUT', '/admin/settings/referral', { percent }),
   logout: () => request<{ message: string }>('POST', '/auth/logout'),
   me: () => request<{ data: User }>('GET', '/me'),
   categories: () => request<{ data: Category[] }>('GET', '/categories'),

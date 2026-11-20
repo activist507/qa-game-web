@@ -47,6 +47,27 @@ const users = new Map(); // key -> user
 const nonces = new Map();
 let nextLedger = 1;
 const feeLog = [];
+let refPercent = Number(process.env.REFERRAL_PERCENT ?? 20);
+const REF_MAX = 50;
+const refLog = [];
+const REF_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const refCodeFor = (u) => (u.refCode ??= Array.from({ length: 8 }, () => REF_ALPHA[Math.floor(Math.random() * REF_ALPHA.length)]).join(''));
+const refAttach = (u, code) => {
+  const c = String(code || '').toUpperCase().slice(0, 16);
+  if (!c || u.referredBy || refPercent <= 0) return;
+  const r = [...users.values()].find((x) => x.refCode === c);
+  if (!r || r === u || r.guest) return;
+  u.referredBy = r; u.referredAt = new Date().toISOString();
+};
+// The referrer gets a share of the fee this player's stake paid. The friend pays nothing extra.
+function refCommission(u, feeShare, type, id) {
+  const r = u.referredBy;
+  if (!r || refPercent <= 0 || u.isBot) return;
+  const amount = Math.floor((feeShare * refPercent) / 100);
+  if (amount <= 0 || refLog.some((x) => x.friend === u && x.type === type && x.id === id)) return;
+  refLog.push({ referrer: r, friend: u, type, id, amount, at: new Date().toISOString() });
+  money.credit(r, amount, 'referral', 'Referral commission');
+}
 const houseFeesTotal = () => feeLog.reduce((a, f) => a + f.amount, 0);
 function recordFee(amount, source, id, label, at = Date.now()) { if (amount > 0) feeLog.push({ id: feeLog.length + 1, amount, source, game_id: id, label, created_at: new Date(at).toISOString() }); }
 // Sample history for trying the Earnings page: MOCK_SEED_FEES=1
@@ -383,6 +404,7 @@ function settle(d) {
     recordFee(d.fee, 'duel', d.id, `1v1 duel, stake ${d.stake.toLocaleString()}`);
     if (cmp === 0) { for (const r of d.runs) money.credit(r.user, d.stake - d.fee / 2, 'refund', 'Duel drawn'); }
     else money.credit((cmp > 0 ? a : b).user, d.stake * 2 - d.fee, 'prize', 'Duel won');
+    for (const r of d.runs) refCommission(r.user, d.fee / 2, 'duel', d.id);
   }
   d.settled = true;
 }
@@ -490,6 +512,7 @@ function settleStaked(t) {
     return;
   }
   recordFee(tFee(t.stake) * t.joined.size, 'tournament', t.id, `${t.type[0].toUpperCase()}${t.type.slice(1)} tournament, stake ${t.stake.toLocaleString()}`);
+  for (const [, j] of t.joined) refCommission(j.user, tFee(t.stake), 'tournament', t.id);
   const prizes = coinPrizes(t);
   t.paid = new Map();
   rows.slice(0, 3).forEach((r, i) => { const amt = prizes[i] ?? 0; if (r.e) { money.credit(r.e.user, amt, 'prize', `${t.name}, rank ${i + 1}`); t.paid.set(r.e.user.id, amt); } });
@@ -561,6 +584,7 @@ function roomSettle(r) {
   r.t.settled = true;
   if (ranked.length < RCFG.minScorers) { roomCancel(r, 'Not enough players finished a round'); return; }
   r.fee = entryFee(r.stake) * r.players.length; recordFee(r.fee, 'room', r.id, `Room, ${r.category.name}, stake ${r.stake.toLocaleString()}`);
+  for (const p of r.players) if (!p.bot) refCommission(p.user, entryFee(r.stake), 'room', r.id);
   const prizes = roomSplit((r.stake - entryFee(r.stake)) * r.players.length, RCFG.shares.slice(0, ranked.length));
   ranked.forEach((p, i) => { p.rank = i + 1; p.payout = prizes[i] ?? 0; if (!p.bot) money.credit(p.user, p.payout, 'prize', `Room prize, rank ${i + 1}`); });
   r.status = 'settled';
@@ -641,11 +665,13 @@ const server = http.createServer(async (req, res) => {
     const sig = Buffer.from(String(body.signature || ''), 'base64');
     if (!nacl.sign.detached.verify(new TextEncoder().encode(n.message), new Uint8Array(sig), b58decode(body.address))) return invalid({ signature: ['The signature did not match this wallet.'] });
     let u = [...users.values()].find((x) => x.wallet === body.address);
-    if (!u && user && user.guest) { u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); u.username = body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7); }
+    let fresh = false;
+    if (!u && user && user.guest) { fresh = true; u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); u.username = body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7); }
     if (!u) {
       u = { id: nextUser++, name: body.address.slice(0, 4) + '…' + body.address.slice(-4), username: body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7), email: null, wallet: body.address, guest: false, xp: 0, level: 1, points: 0, balance: 0, ledger: [], duelRating: 1000, won: 0, lost: 0, drawn: 0 };
-      users.set(body.address, u);
+      users.set(body.address, u); fresh = true;
     }
+    if (fresh) refAttach(u, body.ref);
     if (!(u.ledger ?? []).length) { u.balance = Number(process.env.MOCK_START_BALANCE ?? 1000); (u.ledger ??= []).push({ id: nextLedger++, type: 'credit', amount: u.balance, balance_after: u.balance, note: 'Test balance', at: new Date().toISOString() }); }
     return json(res, 200, { user: publicUser(u), token: mk(u) });
   }
@@ -750,7 +776,7 @@ const server = http.createServer(async (req, res) => {
     const daily = Array.from({ length: 30 }, (_, i) => { const day = new Date(Date.now() - (29 - i) * 86400000).toISOString().slice(0, 10); return { date: day, total: sum(feeLog.filter((f) => f.created_at.slice(0, 10) === day)) }; });
     const page = Math.max(1, Number(url.searchParams.get('page')) || 1), per = 25;
     const by = (s) => ({ total: sum(view.filter((f) => f.source === s)), games: view.filter((f) => f.source === s).length });
-    return json(res, 200, { data: { symbol: process.env.COIN_SYMBOL || 'coins', totals: { all_time: sum(feeLog), today: sum(since(1)), last_7_days: sum(since(7)), last_30_days: sum(since(30)), filtered: sum(view) }, by_source: { duel: by('duel'), room: by('room'), tournament: by('tournament') }, daily, entries: view.slice((page - 1) * per, page * per), meta: { page, last_page: Math.max(1, Math.ceil(view.length / per)), total: view.length } } });
+    return json(res, 200, { data: { symbol: process.env.COIN_SYMBOL || 'coins', totals: { all_time: sum(feeLog), today: sum(since(1)), last_7_days: sum(since(7)), last_30_days: sum(since(30)), filtered: sum(view), referrals_all_time: refLog.reduce((a, x) => a + x.amount, 0), referrals_last_30_days: refLog.filter((x) => Date.parse(x.at) >= Date.now() - 30 * 86400000).reduce((a, x) => a + x.amount, 0) }, by_source: { duel: by('duel'), room: by('room'), tournament: by('tournament') }, daily, entries: view.slice((page - 1) * per, page * per), meta: { page, last_page: Math.max(1, Math.ceil(view.length / per)), total: view.length } } });
   }
 
   if (path.startsWith('/admin/messages')) {
@@ -905,12 +931,23 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (req.method === 'GET' && path === '/settings') {
+  if (req.method === 'GET' && path === '/referrals') {
     if (!needAuth()) return;
-    return json(res, 200, { data: { competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max } } });
+    if (!walletOnly()) return;
+    const mine = refLog.filter((x) => x.referrer === user);
+    const friends = [...users.values()].filter((x) => x.referredBy === user);
+    return json(res, 200, { data: { code: refCodeFor(user), percent: refPercent, enabled: refPercent > 0,
+      stats: { friends: friends.length, earned: mine.reduce((a, x) => a + x.amount, 0), games: mine.length },
+      friends: friends.map((f) => ({ username: f.username, joined_at: f.referredAt, games: mine.filter((x) => x.friend === f).length, earned: mine.filter((x) => x.friend === f).reduce((a, x) => a + x.amount, 0) })),
+      recent: mine.slice(-20).reverse().map((x) => ({ amount: x.amount, source: x.type, friend: x.friend.username, created_at: x.at })) } });
   }
 
-  if (path === '/admin/settings' || path === '/admin/settings/rooms' || path === '/admin/settings/mode' || path === '/admin/settings/tournaments' || path === '/admin/settings/stakes') {
+  if (req.method === 'GET' && path === '/settings') {
+    if (!needAuth()) return;
+    return json(res, 200, { data: { competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max }, fees: { duel_percent: 10, room_percent: RCFG.feePct, tournament_percent: T_FEE_PCT }, prize_shares: [50, 30, 20], referral_percent: refPercent } });
+  }
+
+  if (path === '/admin/settings' || path === '/admin/settings/rooms' || path === '/admin/settings/mode' || path === '/admin/settings/tournaments' || path === '/admin/settings/stakes' || path === '/admin/settings/referral') {
     if (!needAuth()) return;
     if (!isAdmin(user)) return json(res, 403, { error: 'forbidden', message: 'Admins only.' });
     if (req.method === 'PUT' && path === '/admin/settings/mode') {
@@ -924,6 +961,10 @@ const server = http.createServer(async (req, res) => {
       if (new Set(amounts).size !== amounts.length) return invalid({ stakes: ['Each amount can only be listed once.'] });
       if (kind === 'room' && !list.some((x) => x.enabled !== false)) return invalid({ stakes: ['Keep at least one room stake switched on.'] });
       stakeRows[kind] = list.map((x) => ({ amount: Number(x.amount), enabled: x.enabled !== false })).sort((a, b) => a.amount - b.amount);
+    } else if (req.method === 'PUT' && path === '/admin/settings/referral') {
+      const pc = Number(body.percent);
+      if (!Number.isInteger(pc) || pc < 0 || pc > REF_MAX) return invalid({ percent: [`Pick a whole number from 0 to ${REF_MAX}.`] });
+      refPercent = pc;
     } else if (req.method === 'PUT' && path === '/admin/settings/tournaments') {
       for (const k of ['daily', 'weekly', 'monthly']) {
         const c = body[k] ?? {}; const stake = Number(c.stake), mn = Number(c.min_players), mx = Number(c.max_players ?? 0);
@@ -937,7 +978,7 @@ const server = http.createServer(async (req, res) => {
       if (!(min >= 2 && max >= 2 && min <= 50 && max <= 50) || min > max) return invalid({ min_players: ['The minimum cannot be higher than the maximum.'] });
       roomLimits.min = min; roomLimits.max = max;
     }
-    return json(res, 200, { data: { stakes: stakeRows, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFeesTotal(), rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
+    return json(res, 200, { data: { stakes: stakeRows, referral: { percent: refPercent, max_percent: REF_MAX }, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFeesTotal(), rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
   }
 
   if (path.startsWith('/duels')) {

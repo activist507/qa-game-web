@@ -2,26 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { Wallet as WalletIcon } from 'lucide-react';
 import type { Wallet } from '@wallet-standard/base';
 import { ApiError } from '../lib/api';
-import { connectUrl, handlePhantomReturn } from '../lib/phantomLink';
-import { isMobile, listWallets, onWalletsChange, phantomLink } from '../lib/wallet';
+import { LINK_WALLETS, connectUrl, handleWalletReturn } from '../lib/walletLink';
+import { isMobile, listWallets, onWalletsChange } from '../lib/wallet';
 import { useAuth } from '../store/auth';
 
 /** Lists the wallets found in the browser. Picking one asks the wallet to sign a free message. */
 export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
   const [wallets, setWallets] = useState<Wallet[]>(() => listWallets());
   const [busy, setBusy] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Phone flow: Phantom sends the player back here after each of its two short trips.
-  const [phone, setPhone] = useState<{ kind: 'working' } | { kind: 'sign'; address: string; signUrl: string } | null>(() => (new URLSearchParams(window.location.search).get('phantom') ? { kind: 'working' } : null));
+  // Phone flow: the wallet sends the player back here after each of its two short trips.
+  const [phone, setPhone] = useState<{ kind: 'working' } | { kind: 'sign'; address: string; signUrl: string; wallet: string } | null>(() => (new URLSearchParams(window.location.search).get('wl') ? { kind: 'working' } : null));
 
   const box = useRef<HTMLDivElement>(null);
-  // On a phone the card sits below the hero, so bring it into view when Phantom sends the player back.
+  // On a phone the card sits below the hero, so bring it into view when the wallet sends the player back.
   useEffect(() => {
     if (phone || error) box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [phone, error]);
 
   useEffect(() => {
-    const returning = handlePhantomReturn(window.location.search);
+    const returning = handleWalletReturn(window.location.search);
     if (!returning) return;
     let live = true;
     returning.then(async (r) => {
@@ -80,9 +81,9 @@ export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
         <p className="rounded-xl border border-mint/40 bg-mint/10 p-4 text-sm text-mint" role="status">
           Wallet shared: {phone.address.slice(0, 4)}…{phone.address.slice(-4)}
         </p>
-        <p className="mt-3 text-sm text-mute">One last step. Phantom opens to sign a free message that proves this wallet is yours, then brings you straight back here.</p>
+        <p className="mt-3 text-sm text-mute">One last step. {phone.wallet} opens to sign a free message that proves this wallet is yours, then brings you straight back here.</p>
         <a href={phone.signUrl} className="btn btn-primary mt-4 min-h-12 w-full">
-          Confirm in Phantom
+          Confirm in {phone.wallet}
         </a>
         <p className="mt-4 text-xs text-mute">Signing a message is free and never moves funds.</p>
       </div>
@@ -106,17 +107,22 @@ export function ConnectWallet({ onConnected }: { onConnected?: () => void }) {
       ) : (
         isMobile() ? (
           <div>
-            <button onClick={() => (window.location.href = connectUrl())} className="btn btn-primary min-h-12 w-full gap-3">
-              <WalletIcon size={20} aria-hidden="true" />
-              Connect Phantom
-            </button>
-            <p className="mt-3 text-sm text-mute">Phantom opens for a moment to share your wallet, then sends you straight back here, in this browser.</p>
-            <p className="mt-2 text-xs text-mute">
-              Prefer to stay inside the Phantom app?{' '}
-              <a href={phantomLink()} className="text-cyan underline-offset-4 hover:underline">
-                Open this site in Phantom
-              </a>
-            </p>
+            <div className="space-y-2">
+              {LINK_WALLETS.map((w) => (
+                <button key={w.id} onClick={() => (window.location.href = connectUrl(w))} className="btn btn-primary min-h-12 w-full gap-3">
+                  <WalletIcon size={20} aria-hidden="true" />
+                  Connect {w.name}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-sm text-mute">Your wallet opens for a moment to share your address, then sends you straight back here, in this browser.</p>
+            <details className="mt-3 text-sm text-mute">
+              <summary className="min-h-11 cursor-pointer py-2">Using a different wallet?</summary>
+              <p className="mt-1">Copy this page&apos;s link and open it in your wallet app&apos;s built-in browser. Trust Wallet, Coinbase Wallet, OKX, Glow and most others have one. Your wallet is found automatically there.</p>
+              <button type="button" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/login`).then(() => setCopied(true), () => undefined)} className="btn btn-ghost mt-2 min-h-11 w-full">
+                {copied ? 'Link copied' : 'Copy link'}
+              </button>
+            </details>
           </div>
         ) : (
           <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-mute">

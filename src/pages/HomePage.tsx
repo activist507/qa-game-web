@@ -1,20 +1,33 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Swords, Trophy, User, Award } from 'lucide-react';
+import { Gift, Swords, Trophy, User, Users } from 'lucide-react';
 import { LiveStats } from '../components/LiveStats';
 import { PublicLayout } from '../components/PublicLayout';
 import { TimeBankDemo } from '../components/TimeBankDemo';
-import { APP_NAME, COLORS, RULES } from '../config';
+import { APP_NAME, COIN, COLORS, RULES } from '../config';
 import { useAuth } from '../store/auth';
-
-const WAYS = [
-  { icon: User, color: COLORS.cyan, title: 'Solo rounds', text: 'Pick a category and see how long one time bank can last. Harder questions pay more points and more seconds.' },
-  { icon: Swords, color: COLORS.violet, title: '1v1 duels', text: 'Get matched with a player near your rating and answer the same questions. The higher score wins, and your rating moves.' },
-  { icon: Trophy, color: COLORS.amber, title: 'Tournaments', text: 'Daily, weekly and monthly events with a prize pool of points. Every player gets the same questions.' },
-  { icon: Award, color: COLORS.mint, title: 'Quests and badges', text: 'Three daily quests, a play streak and badges for milestones. Each one pays points.' },
-] as const;
+import { useSettings } from '../store/settings';
 
 export default function HomePage() {
   const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
+  const { mode, fees, prizeShares, referralPercent } = useSettings();
+
+  useEffect(() => {
+    useSettings.getState().load();
+  }, []);
+
+  // 100 each is a round number to show how a duel pays: both stakes, minus the fee.
+  const duelStake = 100;
+  const duelPayout = duelStake * 2 - Math.floor((duelStake * fees.duel_percent) / 100) * 2;
+  const split = prizeShares.map((x) => `${x}%`).join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+  const WAYS = [
+    { icon: User, color: COLORS.cyan, title: 'Solo rounds', show: true, text: 'Free, and no wallet needed. Every right answer earns points and XP, and daily quests, a play streak and badges add more. Points have no cash value.' },
+    { icon: Swords, color: COLORS.violet, title: '1v1 duels', show: true, text: `Both players stake the same amount of ${COIN}. The higher score takes both stakes minus a ${fees.duel_percent}% fee, so with ${duelStake} each the winner collects ${duelPayout}. A draw returns both stakes minus the fee.` },
+    { icon: Users, color: COLORS.mint, title: 'Prize rooms', show: mode !== 'tournaments', text: `Five to ten players pick the same stake and category and answer the same questions. After a ${fees.room_percent}% fee, the top three share the pool: ${split}.` },
+    { icon: Trophy, color: COLORS.amber, title: 'Tournaments', show: mode !== 'rooms', text: `Daily, weekly and monthly events. Some are free and pay points. Staked ones pay ${COIN} instead: after a ${fees.tournament_percent}% fee the top three share the pool, ${split}.` },
+    { icon: Gift, color: COLORS.hot, title: 'Invite friends', show: referralPercent > 0, text: `Share your link. When a friend you invited plays a staked game, you earn ${referralPercent}% of the fee that game paid the house. It costs your friend nothing.` },
+  ].filter((w) => w.show);
 
   return (
     <PublicLayout>
@@ -23,7 +36,7 @@ export default function HomePage() {
         <div>
           <h1 className="text-4xl font-bold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl">Every right answer buys you more time.</h1>
           <p className="mt-5 max-w-xl text-lg text-mute">
-            {APP_NAME} is a quiz game where the clock is your score. Answer fast, bank seconds, and see how long you can last. It is free to play, and you can earn points as you go.
+            {APP_NAME} is a quiz game where the clock is your score. Answer fast, bank seconds, and see how long you can last. Play free for points, or stake {COIN} against other players and win from the prize pool.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to="/lobby" className="btn btn-primary">
@@ -43,7 +56,7 @@ export default function HomePage() {
 
       <section className="mx-auto mt-20 w-full max-w-6xl px-4 sm:px-6" aria-labelledby="ways-title">
         <h2 id="ways-title" className="text-2xl font-bold tracking-tight sm:text-3xl">
-          Four ways to play
+          How you can earn
         </h2>
         <ul className="mt-8 divide-y divide-white/10 border-y border-white/10">
           {WAYS.map(({ icon: Icon, color, title, text }) => (
@@ -58,6 +71,19 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="mx-auto mt-8 w-full max-w-6xl px-4 sm:px-6" aria-labelledby="risk-title">
+        <div className="rounded-2xl border border-amber/40 bg-amber/10 p-5 sm:p-6">
+          <h2 id="risk-title" className="text-lg font-semibold">
+            Know this before you stake
+          </h2>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-mute">
+            <li>You can lose what you stake. Prizes depend on how you score and how many players join, so nothing is guaranteed.</li>
+            <li>Your stake is only held while you wait. If a game never starts, or too few players finish it, you get your whole stake back and no fee is taken.</li>
+            <li>Stake only what you are comfortable losing, and stop if it stops being fun.</li>
+          </ul>
+        </div>
       </section>
 
       <section className="mx-auto mt-20 w-full max-w-6xl px-4 sm:px-6" aria-labelledby="clock-title">
@@ -75,7 +101,7 @@ export default function HomePage() {
 
       <section className="mx-auto mt-20 w-full max-w-6xl px-4 text-center sm:px-6">
         <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Ready for your first round?</h2>
-        <p className="mx-auto mt-3 max-w-xl text-mute">Create an account in under a minute. There is nothing to pay, and points have no cash value.</p>
+        <p className="mx-auto mt-3 max-w-xl text-mute">Solo play is free and needs no wallet. Connect a Solana wallet to play duels, rooms and tournaments.</p>
         <Link to={wallet ? '/lobby' : '/login'} className="btn btn-primary mt-7">
           {wallet ? 'Open lobby' : 'Connect your wallet'}
         </Link>
