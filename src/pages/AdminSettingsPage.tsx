@@ -46,6 +46,9 @@ export default function AdminSettingsPage() {
   const [entry, setEntry] = useState<TournamentEntrySettings | null>(null);
   const [entryBusy, setEntryBusy] = useState(false);
   const [entryMsg, setEntryMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [refPct, setRefPct] = useState(20);
+  const [refBusy, setRefBusy] = useState(false);
+  const [refMsg, setRefMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -58,6 +61,7 @@ export default function AdminSettingsPage() {
         setMin(d.rooms.min_players);
         setMax(d.rooms.max_players);
         setEntry(d.tournament_entry);
+        setRefPct(d.referral.percent);
       })
       .catch(() => setMsg({ ok: false, text: "Couldn't load settings. Refresh to try again." }));
   }, []);
@@ -113,6 +117,21 @@ export default function AdminSettingsPage() {
   function setField(t: TournamentEntryType, k: 'stake' | 'min_players' | 'max_players', v: string) {
     const n = Math.max(0, Math.floor(Number(v) || 0));
     setEntry((cur) => (cur ? { ...cur, [t]: { ...cur[t], [k]: n } } : cur));
+  }
+
+  async function saveReferral(e: FormEvent) {
+    e.preventDefault();
+    setRefBusy(true);
+    setRefMsg(null);
+    try {
+      const { data: d } = await api.adminSetReferral(refPct);
+      setData(d);
+      setRefMsg({ ok: true, text: d.referral.percent === 0 ? 'Saved. Referral rewards are off.' : `Saved. Referrers now earn ${d.referral.percent}% of the fee.` });
+    } catch (err) {
+      setRefMsg({ ok: false, text: err instanceof ApiError ? Object.values(err.fieldErrors)[0]?.[0] ?? err.message : 'Something went wrong. Try again.' });
+    } finally {
+      setRefBusy(false);
+    }
   }
 
   const entryBad = !!entry && TYPES.some(({ value }) => entry[value].max_players > 0 && entry[value].max_players < entry[value].min_players);
@@ -207,6 +226,28 @@ export default function AdminSettingsPage() {
               {entryBusy ? 'Saving…' : 'Save tournament entry'}
             </button>
           </form>
+        )}
+
+        {data && (
+          <section className="glass mt-5 p-5 sm:p-6" aria-labelledby="ref-title">
+            <h2 id="ref-title" className="text-lg font-semibold">Referral reward</h2>
+            <p className="mt-1 text-sm text-mute">Referrers earn this share of the fee from their friends' staked games. It comes out of the house fee, so friends pay nothing extra. Set 0 to turn referrals off.</p>
+            <form onSubmit={saveReferral} className="mt-4 flex flex-wrap items-end gap-3">
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-mute">Share of the fee (%)</span>
+                <input type="number" inputMode="numeric" min={0} max={data.referral.max_percent} value={refPct} onChange={(e) => setRefPct(Math.floor(Number(e.target.value) || 0))} className="w-28 rounded-lg border border-white/10 bg-black/30 px-3 py-3 font-mono" />
+              </label>
+              <button type="submit" disabled={refBusy || refPct < 0 || refPct > data.referral.max_percent} className="btn btn-primary min-h-11">
+                {refBusy ? 'Saving…' : 'Save'}
+              </button>
+            </form>
+            <p className="mt-2 text-xs text-mute">Highest allowed: {data.referral.max_percent}%.</p>
+            {refMsg && (
+              <p role={refMsg.ok ? 'status' : 'alert'} className={`mt-3 text-sm ${refMsg.ok ? 'text-mint' : 'text-hot'}`}>
+                {refMsg.text}
+              </p>
+            )}
+          </section>
         )}
 
         {data && (

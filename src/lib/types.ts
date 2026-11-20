@@ -409,6 +409,18 @@ export type CompetitionMode = 'rooms' | 'tournaments' | 'both';
 export interface AppSettings {
   competition_mode: CompetitionMode;
   rooms: { min_players: number; max_players: number };
+  fees: { duel_percent: number; room_percent: number; tournament_percent: number };
+  prize_shares: number[];
+  referral_percent: number;
+}
+
+export interface Referrals {
+  code: string;
+  percent: number;
+  enabled: boolean;
+  stats: { friends: number; earned: number; games: number };
+  friends: Array<{ username: string; joined_at: string | null; games: number; earned: number }>;
+  recent: Array<{ amount: number; source: 'duel' | 'room' | 'tournament'; friend: string; created_at: string }>;
 }
 
 export type TournamentEntryType = 'daily' | 'weekly' | 'monthly';
@@ -429,7 +441,7 @@ export interface EarningRow {
 }
 export interface Earnings {
   symbol: string;
-  totals: { all_time: number; today: number; last_7_days: number; last_30_days: number; filtered: number };
+  totals: { all_time: number; today: number; last_7_days: number; last_30_days: number; filtered: number; referrals_all_time: number; referrals_last_30_days: number };
   by_source: Record<EarningSource, { total: number; games: number }>;
   daily: Array<{ date: string; total: number }>;
   entries: EarningRow[];
@@ -440,6 +452,7 @@ export type StakeKind = 'duel' | 'room';
 
 export interface AdminSettings {
   competition_mode: CompetitionMode;
+  referral: { percent: number; max_percent: number };
   stakes: Record<StakeKind, StakeRow[]>;
   tournament_entry: TournamentEntrySettings;
   tournament_fee_percent: number;

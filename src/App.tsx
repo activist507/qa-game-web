@@ -8,8 +8,10 @@ import ContactPage from './pages/ContactPage';
 import HomePage from './pages/HomePage';
 import DuelPage from './pages/DuelPage';
 import AdminSettingsPage from './pages/AdminSettingsPage';
+import { captureRef } from './lib/referral';
 import AdminStakesPage from './pages/AdminStakesPage';
 import AdminEarningsPage from './pages/AdminEarningsPage';
+import ReferralsPage from './pages/ReferralsPage';
 import RoomsPage from './pages/RoomsPage';
 import TournamentPage from './pages/TournamentPage';
 import TournamentsPage from './pages/TournamentsPage';
@@ -23,6 +25,8 @@ import ResultsPage from './pages/ResultsPage';
 import { useAuth } from './store/auth';
 
 /** Shown when the server is unreachable. The saved sign-in is kept and retried, never thrown away. */
+captureRef();
+
 function Offline() {
   const [busy, setBusy] = useState(false);
   async function retry() {
@@ -97,6 +101,7 @@ export default function App() {
           <Route path="/rooms" element={<RoomsPage />} />
           <Route path="/tournaments" element={<TournamentsPage />} />
           <Route path="/tournaments/:id" element={<TournamentPage />} />
+          <Route path="/referrals" element={<ReferralsPage />} />
           <Route path="/achievements" element={<AchievementsPage />} />
           <Route path="/leaderboard" element={<LeaderboardPage />} />
           <Route path="/players/:username" element={<PlayerPage />} />
