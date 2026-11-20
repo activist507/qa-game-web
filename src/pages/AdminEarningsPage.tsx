@@ -101,6 +101,11 @@ export default function AdminEarningsPage() {
               ))}
             </dl>
 
+            <p className="glass mt-4 p-4 text-sm text-mute">
+              Paid to referrers: <span className="font-mono text-ink">{fmt(data.totals.referrals_all_time)} {sym}</span> in all, {fmt(data.totals.referrals_last_30_days)} in the last 30 days. This comes out of the fees above, so what the house keeps is{' '}
+              <span className="font-mono text-ink">{fmt(data.totals.all_time - data.totals.referrals_all_time)} {sym}</span> all time.
+            </p>
+
             <section className="glass mt-4 p-5" aria-label="Earnings per day, last 30 days">
               <h2 className="text-lg font-semibold">Last 30 days</h2>
               <div className="mt-4 flex h-28 items-end gap-[2px]" role="img" aria-label={`Daily earnings, ${fmt(data.totals.last_30_days)} ${sym} in total`}>

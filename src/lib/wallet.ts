@@ -50,5 +50,4 @@ export async function proveOwnership(wallet: Wallet): Promise<WalletProof> {
 }
 
 /** On a phone there is no extension: offer to reopen this page inside the Phantom app's browser. */
-export const phantomLink = () => `https://phantom.app/ul/browse/${encodeURIComponent(window.location.origin + '/login')}?ref=${encodeURIComponent(window.location.origin)}`;
 export const isMobile = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);

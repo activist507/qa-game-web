@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Award, Bitcoin, ShieldCheck, Globe, Goal, Lock, LogOut, Medal, Play, Swords, Trophy, Users, Wallet } from 'lucide-react';
+import { Award, Bitcoin, ShieldCheck, Globe, Gift, Goal, Lock, LogOut, Medal, Play, Swords, Trophy, Users, Wallet } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { ConnectWallet } from '../components/ConnectWallet';
 import { RankBadge } from '../components/RankBadge';
@@ -27,6 +27,7 @@ export default function LobbyPage() {
   const disconnect = useAuth((s) => s.disconnect);
   const guest = user.is_guest;
   const mode = useSettings((s) => s.mode);
+  const referralPercent = useSettings((s) => s.referralPercent);
   useEffect(() => {
     useSettings.getState().load();
   }, []);
@@ -314,6 +315,18 @@ export default function LobbyPage() {
               <p className="text-sm text-mute">{badges ? `${badges.unlocked} of ${badges.total} earned.` : 'Earn points for milestones.'}</p>
             </div>
           </Link>
+
+          {!guest && referralPercent > 0 && (
+            <Link to="/referrals" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
+              <span className="grid size-11 place-items-center rounded-xl bg-hot/15 text-hot">
+                <Gift size={22} aria-hidden="true" />
+              </span>
+              <div className="flex-1">
+                <p className="font-semibold">Invite friends</p>
+                <p className="text-sm text-mute">Earn {referralPercent}% of the fee on their staked games.</p>
+              </div>
+            </Link>
+          )}
 
           <Link to="/leaderboard" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
             <span className="grid size-11 place-items-center rounded-xl bg-cyan/15 text-cyan">
