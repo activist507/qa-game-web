@@ -25,7 +25,10 @@ export default function LobbyPage() {
   const user = useAuth((s) => s.user)!;
   const refresh = useAuth((s) => s.refresh);
   const disconnect = useAuth((s) => s.disconnect);
-  const guest = user.is_guest;
+  const walletLive = useSettings((s) => s.walletLive);
+  // Guests are only locked out of multiplayer while wallets are required.
+  const guest = user.is_guest && walletLive;
+  const isGuest = user.is_guest;
   const mode = useSettings((s) => s.mode);
   const referralPercent = useSettings((s) => s.referralPercent);
   useEffect(() => {
@@ -91,7 +94,7 @@ export default function LobbyPage() {
                 <span className="hidden sm:inline">Admin</span>
               </Link>
             )}
-            {guest ? (
+            {isGuest && !walletLive ? null : guest ? (
               <button onClick={() => setConnecting(true)} className="btn btn-primary min-h-10 px-3 text-sm">
                 <Wallet size={16} aria-hidden="true" />
                 Connect wallet
@@ -143,7 +146,7 @@ export default function LobbyPage() {
             <p className="text-sm text-mute">points</p>
           </div>
 
-          {!guest && (
+          {!isGuest && walletLive && (
             <div className="sm:border-l sm:border-white/10 sm:pl-6">
               <p className="font-mono text-3xl font-semibold tabular-nums text-amber">{(user.balance ?? 0).toLocaleString()}</p>
               <p className="text-sm text-mute">{COIN}</p>
@@ -170,6 +173,13 @@ export default function LobbyPage() {
               </div>
             )}
           </section>
+        )}
+
+        {!walletLive && (
+          <p className="mt-5 rounded-2xl border border-cyan/40 bg-cyan/8 p-4" role="status">
+            <span className="font-semibold">Practice mode.</span>
+            <span className="text-mute"> Duels, rooms and tournaments are open to everyone and are free. No wallet is needed, and no coins are won or lost.</span>
+          </p>
         )}
 
         <QuestsPanel />
@@ -284,7 +294,7 @@ export default function LobbyPage() {
             </span>
             <div className="flex-1">
               <p className="font-semibold">Prize rooms</p>
-              <p className="text-sm text-mute">5 to 10 players stake {COIN}. Top three win.</p>
+              <p className="text-sm text-mute">{walletLive ? `5 to 10 players stake ${COIN}. Top three win.` : '5 to 10 players, same questions. Free practice.'}</p>
             </div>
             {guest && <Lock size={18} className="text-mute" aria-label="Needs a wallet" />}
           </GatedTile>
@@ -297,7 +307,7 @@ export default function LobbyPage() {
             </span>
             <div className="flex-1">
               <p className="font-semibold">Tournaments</p>
-              <p className="text-sm text-mute">Daily, weekly and monthly events. Free or staked.</p>
+              <p className="text-sm text-mute">{walletLive ? 'Daily, weekly and monthly events. Free or staked.' : 'Daily, weekly and monthly events. Free to enter.'}</p>
             </div>
             {guest && <Lock size={18} className="text-mute" aria-label="Needs a wallet" />}
           </GatedTile>

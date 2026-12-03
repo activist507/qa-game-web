@@ -14,6 +14,7 @@ import { useCountdown } from '../lib/useCountdown';
 import { useAuth } from '../store/auth';
 import { useCategories } from '../store/categories';
 import { useDuel } from '../store/duel';
+import { useSettings } from '../store/settings';
 
 const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal } as const;
 const POLL_MS = 1200;
@@ -106,9 +107,11 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
   const [stake, setStake] = useState(0);
   const [stakes, setStakes] = useState<number[]>([0]);
   const [feePct, setFeePct] = useState(10);
+  const live = useSettings((s) => s.walletLive);
 
   useEffect(() => {
     useCategories.getState().load();
+    useSettings.getState().load();
     useAuth.getState().refresh();
     api.wallet().then(({ data }) => {
       setStakes(data.stakes.duel);
@@ -149,7 +152,7 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
         <section className="glass mt-6 p-5" aria-label="Stake">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-lg font-semibold">Stake</h2>
-            <p className="font-mono text-sm tabular-nums text-mute">Balance {coins(user.balance ?? 0)}</p>
+            {live && <p className="font-mono text-sm tabular-nums text-mute">Balance {coins(user.balance ?? 0)}</p>}
           </div>
           <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Stake amount">
             {stakes.map((v) => (
@@ -159,7 +162,7 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
             ))}
           </div>
           <p className="mt-3 text-sm text-mute">
-            {stake === 0 ? 'A free duel. Rating and XP only.' : `Winner takes ${win.toLocaleString()} ${COIN}. Your stake is only held while you search, and leaving the queue returns all of it. Once you are matched, walking away forfeits it to your opponent. The ${feePct}% fee comes off each stake when the duel ends, even on a draw.`}
+            {stake === 0 ? (live ? 'A free duel. Rating and XP only.' : 'Practice mode: a free duel. Rating and XP only, and no coins are won or lost.') : `Winner takes ${win.toLocaleString()} ${COIN}. Your stake is only held while you search, and leaving the queue returns all of it. Once you are matched, walking away forfeits it to your opponent. The ${feePct}% fee comes off each stake when the duel ends, even on a draw.`}
           </p>
         </section>
 

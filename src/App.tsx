@@ -23,6 +23,7 @@ import LobbyPage from './pages/LobbyPage';
 import PlayerPage from './pages/PlayerPage';
 import ResultsPage from './pages/ResultsPage';
 import { useAuth } from './store/auth';
+import { useSettings } from './store/settings';
 
 /** Shown when the server is unreachable. The saved sign-in is kept and retried, never thrown away. */
 captureRef();
@@ -68,6 +69,12 @@ function Root() {
 }
 
 export default function App() {
+  const authStatus = useAuth((s) => s.status);
+  // The settings need a session, so they load as soon as one exists. Every page and the footer follow the wallet switch.
+  useEffect(() => {
+    if (authStatus === 'in') useSettings.getState().load();
+  }, [authStatus]);
+
   useEffect(() => {
     useAuth.getState().init();
     // Coming back online, or back to this tab, retries a sign-in that could not reach the server.
