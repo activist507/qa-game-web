@@ -23,6 +23,7 @@ export default function RoomsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mode = useSettings((s) => s.mode);
+  const live = useSettings((s) => s.walletLive);
   useEffect(() => {
     useSettings.getState().load();
     useCategories.getState().load();
@@ -116,10 +117,12 @@ export default function RoomsPage() {
               <p className="text-mute">Same questions for everyone. One round each. Top three win.</p>
             </div>
           </div>
-          <div className="text-right">
-            <p className="font-mono text-2xl font-semibold tabular-nums">{(user.balance ?? 0).toLocaleString()}</p>
-            <p className="text-sm text-mute">{COIN}</p>
-          </div>
+          {live && (
+            <div className="text-right">
+              <p className="font-mono text-2xl font-semibold tabular-nums">{(user.balance ?? 0).toLocaleString()}</p>
+              <p className="text-sm text-mute">{COIN}</p>
+            </div>
+          )}
         </div>
 
         {error && (
@@ -144,11 +147,12 @@ export default function RoomsPage() {
 
         {o && !o.mine && mode !== 'tournaments' && (
           <section className="glass mt-6 p-5 sm:p-6" aria-label="Join a room">
-            <h2 className="text-lg font-semibold">Pick your stake</h2>
+            <h2 className="text-lg font-semibold">{live ? 'Pick your stake' : 'Free practice rooms'}</h2>
+            {!live && <p className="mt-1 text-sm text-mute">Practice mode is on. Rooms are free, and no coins are won or lost.</p>}
             <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Stake amount">
               {o.stakes.map((v) => (
                 <button key={v} role="radio" aria-checked={stake === v} onClick={() => setStake(v)} disabled={v > (user.balance ?? 0)} className={`min-h-10 rounded-lg border px-4 font-mono text-sm tabular-nums transition-colors disabled:opacity-40 ${stake === v ? 'border-amber bg-amber/15 text-ink' : 'border-white/10 text-mute hover:text-ink'}`}>
-                  {v.toLocaleString()}
+                  {v === 0 ? 'Free' : v.toLocaleString()}
                 </button>
               ))}
             </div>
@@ -174,7 +178,7 @@ export default function RoomsPage() {
 
             <button onClick={join} disabled={busy || stake === null || category === null || stake > (user.balance ?? 0)} className="btn btn-primary mt-5 w-full sm:w-auto">
               <Coins size={16} aria-hidden="true" />
-              {busy ? 'Joining…' : stake === null ? 'Join a room' : category === null ? 'Pick a category' : `Join a room for ${coins(stake)}`}
+              {busy ? 'Joining…' : stake === null ? 'Join a room' : category === null ? 'Pick a category' : stake === 0 ? 'Join a free room' : `Join a room for ${coins(stake)}`}
             </button>
             {stake !== null && stake > (user.balance ?? 0) && <p className="mt-2 text-sm text-mute">Your balance is too low for this stake.</p>}
           </section>
@@ -194,7 +198,7 @@ export default function RoomsPage() {
                     className="glass flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm"
                   >
                     <span className="min-w-0 truncate">
-                      {r.category.name} <span className="text-mute">· {coins(r.stake)}</span>
+                      {r.category.name} <span className="text-mute">· {r.stake > 0 ? coins(r.stake) : 'Free'}</span>
                     </span>
                     <span className="shrink-0 font-mono tabular-nums text-mute">
                       {r.player_count}/{r.max_players}
@@ -215,12 +219,12 @@ export default function RoomsPage() {
                 <li key={r.id} className="glass flex items-center justify-between gap-3 p-4">
                   <div className="min-w-0">
                     <p className="font-semibold">
-                      Room #{r.id} <span className="font-normal text-mute">· {coins(r.stake)} stake · {r.player_count} players</span>
+                      Room #{r.id} <span className="font-normal text-mute">· {r.stake > 0 ? `${coins(r.stake)} stake` : 'free'} · {r.player_count} players</span>
                     </p>
-                    <p className="text-sm text-mute">{r.status === 'cancelled' ? 'Cancelled. Your whole stake was returned and no fee was taken.' : r.me?.rank ? `You finished ${ordinal(r.me.rank)}.` : 'You did not place.'}</p>
+                    <p className="text-sm text-mute">{r.status === 'cancelled' ? r.stake > 0 ? 'Cancelled. Your whole stake was returned and no fee was taken.' : 'Cancelled. Not enough players finished.' : r.me?.rank ? `You finished ${ordinal(r.me.rank)}.` : 'You did not place.'}</p>
                   </div>
                   <p className="font-mono text-sm tabular-nums" style={{ color: r.me && r.me.payout > r.stake ? COLORS.mint : r.status === 'settled' ? COLORS.hot : undefined }}>
-                    {(() => {
+                    {r.stake > 0 && (() => {
                       const net = r.status === 'settled' ? (r.me?.payout ?? 0) - r.stake : 0;
                       return (net >= 0 ? '+' : '−') + Math.abs(net).toLocaleString();
                     })()}
@@ -237,6 +241,16 @@ export default function RoomsPage() {
 
 /** What 1st, 2nd and 3rd would win if the room fills up. */
 function Preview({ stake, o }: { stake: number; o: RoomsOverview }) {
+  if (stake === 0) {
+    return (
+      <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
+        <p className="text-mute">
+          {o.limits.min_players} to {o.limits.max_players} players. The room starts when it is full, or when the timer ends with at least {o.limits.min_players}. Everyone plays the same questions, and the best score ranks first. No coins are won or lost.
+        </p>
+      </div>
+    );
+  }
+
   const entry = Math.floor((stake * o.fee_percent) / 100);
   const pool = (stake - entry) * o.limits.max_players;
   const sum = o.prize_shares.reduce((a, b) => a + b, 0);
@@ -267,7 +281,7 @@ function MyRoom({ room, at, busy, onLeave, onPlay }: { room: RoomSummary; at: nu
     <section className="glass mt-6 p-5 sm:p-6" aria-label="Your room">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">
-          Room #{room.id} <span className="font-normal text-mute">· {room.category.name} · {coins(room.stake)} stake</span>
+          Room #{room.id} <span className="font-normal text-mute">· {room.category.name} · {room.stake > 0 ? `${coins(room.stake)} stake` : 'free'}</span>
         </h2>
         <p className="font-mono text-2xl font-semibold tabular-nums" role="timer" aria-live="off">
           {formatSpan(left)}
@@ -302,7 +316,7 @@ function MyRoom({ room, at, busy, onLeave, onPlay }: { room: RoomSummary; at: nu
             <button onClick={onLeave} disabled={busy} className="btn btn-ghost">
               Leave the room
             </button>
-            <span className="text-sm text-mute">You get back all {coins(room.stake)}. Once the room starts, leaving forfeits your stake.</span>
+            <span className="text-sm text-mute">{room.stake > 0 ? `You get back all ${coins(room.stake)}. Once the room starts, leaving forfeits your stake.` : 'Nothing is at stake. You can leave any time before it starts.'}</span>
           </>
         ) : (
           room.me?.can_play && (

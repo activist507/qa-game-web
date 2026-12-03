@@ -5,6 +5,7 @@ import { Backdrop } from '../components/Backdrop';
 import { ApiError, api } from '../lib/api';
 import type { AdminSettings, CompetitionMode, TournamentEntrySettings, TournamentEntryType } from '../lib/types';
 import { useAuth } from '../store/auth';
+import { useSettings } from '../store/settings';
 
 const MODES: Array<{ value: CompetitionMode; label: string; hint: string }> = [
   { value: 'rooms', label: 'Prize rooms', hint: 'Staked rooms of players. Tournaments are hidden.' },
@@ -49,6 +50,7 @@ export default function AdminSettingsPage() {
   const [refPct, setRefPct] = useState(20);
   const [refBusy, setRefBusy] = useState(false);
   const [refMsg, setRefMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [walletBusy, setWalletBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -67,6 +69,21 @@ export default function AdminSettingsPage() {
   }, []);
 
   if (!user?.is_admin) return <Navigate to="/" replace />;
+
+  async function setWallet(live: boolean) {
+    setWalletBusy(true);
+    setMsg(null);
+    try {
+      const { data: d } = await api.adminSetWallet(live);
+      setData(d);
+      useSettings.getState().load();
+      setMsg({ ok: true, text: live ? 'Wallet mode is live. Players need a wallet and stakes use coins.' : 'Practice mode is on. Every new game is free and no wallet is needed.' });
+    } catch {
+      setMsg({ ok: false, text: "Couldn't change the setting. Try again." });
+    } finally {
+      setWalletBusy(false);
+    }
+  }
 
   async function setMode(mode: CompetitionMode) {
     setModeBusy(true);
@@ -148,6 +165,23 @@ export default function AdminSettingsPage() {
           <h1 className="text-xl font-bold tracking-tight">Competition settings</h1>
           <span className="w-20" aria-hidden="true" />
         </header>
+
+        <section className="glass mt-6 p-5 sm:p-6" aria-labelledby="wallet-title">
+          <h2 id="wallet-title" className="text-lg font-semibold">Wallet mode</h2>
+          <p className="mt-1 text-sm text-mute">Live means players connect a wallet and play for coins. Practice means no wallet and no earnings: duels, rooms and tournaments all run, but every new game is free.</p>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-labelledby="wallet-title">
+            {[
+              { live: true, label: 'Live', hint: 'Wallets required. Stakes, prizes, fees and referral rewards apply.' },
+              { live: false, label: 'Practice', hint: 'No wallet needed. Free games only, no coins won or lost.' },
+            ].map((m) => (
+              <button key={m.label} role="radio" aria-checked={data?.wallet_live === m.live} disabled={!data || walletBusy} onClick={() => data?.wallet_live !== m.live && setWallet(m.live)} className={`rounded-xl border p-3 text-left transition-colors disabled:opacity-60 ${data?.wallet_live === m.live ? (m.live ? 'border-mint bg-mint/15' : 'border-cyan bg-cyan/15') : 'border-white/10 hover:border-white/25'}`}>
+                <span className="block font-semibold">{m.label}</span>
+                <span className="mt-0.5 block text-sm text-mute">{m.hint}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-mute">Games that already hold stakes still finish and pay out as they were started. Referral rewards pause in practice mode.</p>
+        </section>
 
         <section className="glass mt-6 p-5 sm:p-6" aria-labelledby="mode-title">
           <h2 id="mode-title" className="text-lg font-semibold">What players can enter</h2>

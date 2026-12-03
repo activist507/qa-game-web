@@ -407,6 +407,8 @@ export interface RoomsOverview {
 export type CompetitionMode = 'rooms' | 'tournaments' | 'both';
 
 export interface AppSettings {
+  /** False means practice mode: no wallet needed and every game is free. */
+  wallet_live: boolean;
   competition_mode: CompetitionMode;
   rooms: { min_players: number; max_players: number };
   fees: { duel_percent: number; room_percent: number; tournament_percent: number };
@@ -451,6 +453,8 @@ export interface Earnings {
 export type StakeKind = 'duel' | 'room';
 
 export interface AdminSettings {
+  /** False means practice mode: no wallet needed and every game is free. */
+  wallet_live: boolean;
   competition_mode: CompetitionMode;
   referral: { percent: number; max_percent: number };
   stakes: Record<StakeKind, StakeRow[]>;
