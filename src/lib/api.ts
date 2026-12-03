@@ -109,6 +109,7 @@ export const api = {
     return res;
   },
   referrals: () => request<{ data: Referrals }>('GET', '/referrals'),
+  adminSetWallet: (live: boolean) => request<{ data: AdminSettings }>('PUT', '/admin/settings/wallet', { live }),
   adminSetReferral: (percent: number) => request<{ data: AdminSettings }>('PUT', '/admin/settings/referral', { percent }),
   logout: () => request<{ message: string }>('POST', '/auth/logout'),
   me: () => request<{ data: User }>('GET', '/me'),
