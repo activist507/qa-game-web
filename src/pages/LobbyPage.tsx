@@ -9,7 +9,7 @@ import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, COIN, levelProgress, rankFor } from '../config';
 import { ApiError, api } from '../lib/api';
 import { useAuth } from '../store/auth';
-import { useSettings } from '../store/settings';
+import { useSettings, useWalletUi } from '../store/settings';
 import { SiteFooter } from '../components/SiteFooter';
 import { QuestsPanel } from '../components/QuestsPanel';
 import { useCategories } from '../store/categories';
@@ -26,8 +26,10 @@ export default function LobbyPage() {
   const refresh = useAuth((s) => s.refresh);
   const disconnect = useAuth((s) => s.disconnect);
   const walletLive = useSettings((s) => s.walletLive);
+  // Wallet buttons, panels and locks show only while the admin has wallet mode on.
+  const walletUi = useWalletUi();
   // Guests are only locked out of multiplayer while wallets are required.
-  const guest = user.is_guest && walletLive;
+  const guest = user.is_guest && walletUi;
   const isGuest = user.is_guest;
   const mode = useSettings((s) => s.mode);
   const referralPercent = useSettings((s) => s.referralPercent);
@@ -94,19 +96,19 @@ export default function LobbyPage() {
                 <span className="hidden sm:inline">Admin</span>
               </Link>
             )}
-            {isGuest && !walletLive ? null : guest ? (
+            {isGuest && !walletUi ? null : guest ? (
               <button onClick={() => setConnecting(true)} className="btn btn-primary min-h-10 px-3 text-sm">
                 <Wallet size={16} aria-hidden="true" />
                 Connect wallet
               </button>
             ) : (
               <>
-                <span className="hidden font-mono text-sm text-mute sm:inline" title={user.wallet_address ?? ''}>
+                <span className="hidden font-mono text-sm text-mute sm:inline" title={walletUi ? (user.wallet_address ?? '') : undefined}>
                   {user.name}
                 </span>
-                <button onClick={disconnect} className="btn btn-ghost min-h-10 px-3 text-sm" aria-label="Disconnect wallet">
+                <button onClick={disconnect} className="btn btn-ghost min-h-10 px-3 text-sm" aria-label={walletUi ? 'Disconnect wallet' : 'Sign out'}>
                   <LogOut size={16} aria-hidden="true" />
-                  <span className="hidden sm:inline">Disconnect</span>
+                  <span className="hidden sm:inline">{walletUi ? 'Disconnect' : 'Sign out'}</span>
                 </button>
               </>
             )}
@@ -146,7 +148,7 @@ export default function LobbyPage() {
             <p className="text-sm text-mute">points</p>
           </div>
 
-          {!isGuest && walletLive && (
+          {!isGuest && walletUi && (
             <div className="sm:border-l sm:border-white/10 sm:pl-6">
               <p className="font-mono text-3xl font-semibold tabular-nums text-amber">{(user.balance ?? 0).toLocaleString()}</p>
               <p className="text-sm text-mute">{COIN}</p>
@@ -154,7 +156,7 @@ export default function LobbyPage() {
           )}
         </section>
 
-        {guest && (
+        {guest && walletUi && (
           <section className="mt-5 rounded-2xl border border-amber/40 bg-amber/8 p-4" aria-label="Connect your wallet">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p>
@@ -326,7 +328,7 @@ export default function LobbyPage() {
             </div>
           </Link>
 
-          {!guest && referralPercent > 0 && (
+          {walletUi && !isGuest && referralPercent > 0 && (
             <Link to="/referrals" className="glass group flex items-center gap-4 p-4 transition-all hover:-translate-y-0.5">
               <span className="grid size-11 place-items-center rounded-xl bg-hot/15 text-hot">
                 <Gift size={22} aria-hidden="true" />

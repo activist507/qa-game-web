@@ -7,8 +7,12 @@
 import http from 'node:http';
 import nacl from 'tweetnacl';
 import { readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+const MOCK_SECRET = randomBytes(16).toString('hex');
 
 const PORT = process.env.PORT || 8787;
+// The admin's wallet switch. MOCK_WALLET_LIVE=0 starts in practice mode.
+let walletLive = process.env.MOCK_WALLET_LIVE !== '0';
 const CFG = { initial: 60000, maxBank: 90000, bonus: { 1: 2000, 2: 3500, 3: 5000 }, penalty: 3000, points: { 1: 10, 2: 20, 3: 30 }, comboStep: 3, maxMult: 5, sudden: 10000, grace: 500, mediumFrom: 5, hardFrom: 12, divisor: 10, maxQuestions: 150 };
 const DIFF = { easy: 1, medium: 2, hard: 3 };
 
@@ -113,6 +117,10 @@ function state(s) {
   if (s.status === 'active' && s.qid && !startsIn) {
     const q = questions.find((x) => x.id === s.qid);
     question = { id: q.id, body: q.body, difficulty: q.difficulty, options: s.order.map((id) => ({ id, body: q.options.find((o) => o.id === id).body })) };
+    // Instant feedback, as the real API does it: sha256("salt:question:correct option").
+    const salt = createHash('sha256').update(`${MOCK_SECRET}:${s.id}:${q.id}`).digest('hex').slice(0, 16);
+    question.answer_salt = salt;
+    question.answer_key = createHash('sha256').update(`${salt}:${q.id}:${q.options.find((o) => o.is_correct).id}`).digest('hex');
   }
   return {
     id: s.id, status: s.status, end_reason: s.endReason, category: s.category, score: s.score, streak: s.streak, best_streak: s.best,
@@ -944,13 +952,15 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && path === '/settings') {
     if (!needAuth()) return;
-    return json(res, 200, { data: { competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max }, fees: { duel_percent: 10, room_percent: RCFG.feePct, tournament_percent: T_FEE_PCT }, prize_shares: [50, 30, 20], referral_percent: refPercent } });
+    return json(res, 200, { data: { wallet_live: walletLive, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max }, fees: { duel_percent: 10, room_percent: RCFG.feePct, tournament_percent: T_FEE_PCT }, prize_shares: [50, 30, 20], referral_percent: refPercent } });
   }
 
-  if (path === '/admin/settings' || path === '/admin/settings/rooms' || path === '/admin/settings/mode' || path === '/admin/settings/tournaments' || path === '/admin/settings/stakes' || path === '/admin/settings/referral') {
+  if (path === '/admin/settings' || path === '/admin/settings/wallet' || path === '/admin/settings/rooms' || path === '/admin/settings/mode' || path === '/admin/settings/tournaments' || path === '/admin/settings/stakes' || path === '/admin/settings/referral') {
     if (!needAuth()) return;
     if (!isAdmin(user)) return json(res, 403, { error: 'forbidden', message: 'Admins only.' });
-    if (req.method === 'PUT' && path === '/admin/settings/mode') {
+    if (req.method === 'PUT' && path === '/admin/settings/wallet') {
+      walletLive = body.live === true; // answered with the full settings below, like the real API
+    } else if (req.method === 'PUT' && path === '/admin/settings/mode') {
       if (!['rooms', 'tournaments', 'both'].includes(body.mode)) return invalid({ mode: ['The selected mode is invalid.'] });
       mode = body.mode;
     } else if (req.method === 'PUT' && path === '/admin/settings/stakes') {
@@ -978,7 +988,7 @@ const server = http.createServer(async (req, res) => {
       if (!(min >= 2 && max >= 2 && min <= 50 && max <= 50) || min > max) return invalid({ min_players: ['The minimum cannot be higher than the maximum.'] });
       roomLimits.min = min; roomLimits.max = max;
     }
-    return json(res, 200, { data: { stakes: stakeRows, referral: { percent: refPercent, max_percent: REF_MAX }, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFeesTotal(), rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
+    return json(res, 200, { data: { stakes: stakeRows, referral: { percent: refPercent, max_percent: REF_MAX }, tournament_entry: tEntry, tournament_fee_percent: T_FEE_PCT, wallet_live: walletLive, competition_mode: mode, rooms: { min_players: roomLimits.min, max_players: roomLimits.max, hard_min: 2, hard_max: 50 }, fees: { duel_percent: 10, room_percent: RCFG.feePct }, house_fees_total: houseFeesTotal(), rooms_open: rooms.filter((r) => r.status === 'open' || r.status === 'running').length, symbol: process.env.COIN_SYMBOL || 'coins' } });
   }
 
   if (path.startsWith('/duels')) {

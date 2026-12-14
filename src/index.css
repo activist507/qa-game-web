@@ -154,6 +154,25 @@
     border-color: var(--color-cyan);
     background: rgb(34 211 238 / 0.12);
   }
+  /* Marked the instant a pick is made: right, wrong, and the right one shown after a miss. */
+  .opt[data-verdict="correct"] {
+    border-color: var(--color-mint);
+    background: rgb(52 245 165 / 0.16);
+    box-shadow: 0 0 26px -8px var(--color-mint);
+    transition: none;
+  }
+  .opt[data-verdict="wrong"] {
+    border-color: var(--color-hot);
+    background: rgb(255 77 109 / 0.16);
+    box-shadow: 0 0 26px -8px var(--color-hot);
+    transition: none;
+  }
+  .opt[data-verdict="reveal"] {
+    border-color: var(--color-mint);
+    transition: none;
+  }
+  .opt[data-verdict="correct"] .key { color: var(--color-mint); border-color: var(--color-mint); }
+  .opt[data-verdict="wrong"] .key { color: var(--color-hot); border-color: var(--color-hot); }
   .opt .key {
     display: grid;
     place-items: center;

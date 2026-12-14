@@ -37,7 +37,7 @@ export default function ResultsPage() {
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!session || session.status !== 'finished') return leaving.current ? <Backdrop /> : <Navigate to="/" replace />;
+  if (!session || session.status !== 'finished') return leaving.current ? <Backdrop /> : <Navigate to="/lobby" replace />;
 
   const answered = session.correct_count + session.wrong_count;
   const accuracy = answered ? Math.round((session.correct_count / answered) * 100) : 0;
@@ -55,7 +55,7 @@ export default function ResultsPage() {
       await useGame.getState().start(category);
       nav('/play', { replace: true });
     } catch (e) {
-      if (e instanceof ApiError) nav('/', { replace: true });
+      if (e instanceof ApiError) nav('/lobby', { replace: true });
     }
   }
 
@@ -162,7 +162,7 @@ export default function ResultsPage() {
           <button
             onClick={() => {
               useGame.getState().reset();
-              nav('/', { replace: true });
+              nav('/lobby', { replace: true });
             }}
             className="btn btn-ghost"
           >
