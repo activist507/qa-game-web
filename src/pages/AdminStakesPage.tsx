@@ -32,7 +32,7 @@ export default function AdminStakesPage() {
       .catch(() => setLoadError(true));
   }, []);
 
-  if (!user?.is_admin) return <Navigate to="/" replace />;
+  if (!user?.is_admin) return <Navigate to="/lobby" replace />;
 
   return (
     <>

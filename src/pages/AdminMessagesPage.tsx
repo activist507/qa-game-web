@@ -30,7 +30,7 @@ export default function AdminMessagesPage() {
     }
   }
 
-  if (!user?.is_admin) return <Navigate to="/" replace />;
+  if (!user?.is_admin) return <Navigate to="/lobby" replace />;
 
   return (
     <>

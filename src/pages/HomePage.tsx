@@ -6,11 +6,12 @@ import { PublicLayout } from '../components/PublicLayout';
 import { TimeBankDemo } from '../components/TimeBankDemo';
 import { APP_NAME, COIN, COLORS, RULES } from '../config';
 import { useAuth } from '../store/auth';
-import { useSettings } from '../store/settings';
+import { useSettings, useWalletUi } from '../store/settings';
 
 export default function HomePage() {
   const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
   const { mode, fees, prizeShares, referralPercent, walletLive } = useSettings();
+  const walletUi = useWalletUi();
 
   useEffect(() => {
     useSettings.getState().load();
@@ -112,8 +113,8 @@ export default function HomePage() {
       <section className="mx-auto mt-20 w-full max-w-6xl px-4 text-center sm:px-6">
         <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Ready for your first round?</h2>
         <p className="mx-auto mt-3 max-w-xl text-mute">{walletLive ? 'Solo play is free and needs no wallet. Connect a Solana wallet to play duels, rooms and tournaments.' : 'Everything is free to play right now, and no wallet is needed.'}</p>
-        <Link to={wallet || !walletLive ? '/lobby' : '/login'} className="btn btn-primary mt-7">
-          {wallet || !walletLive ? 'Open lobby' : 'Connect your wallet'}
+        <Link to={wallet || !walletUi ? '/lobby' : '/login'} className="btn btn-primary mt-7">
+          {wallet || !walletUi ? 'Open lobby' : 'Connect your wallet'}
         </Link>
       </section>
     </PublicLayout>

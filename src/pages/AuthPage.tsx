@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useReducedMotion } from 'framer-motion';
 import { Backdrop } from '../components/Backdrop';
 import { ConnectWallet } from '../components/ConnectWallet';
 import { TimerRing } from '../components/TimerRing';
 import { Wordmark } from '../components/Wordmark';
+import { useSettings } from '../store/settings';
 
 /** A looping demo of the time bank: it drains, then a right answer adds two seconds. */
 function DemoRing() {
@@ -35,6 +36,16 @@ function DemoRing() {
 /** Connecting a wallet is the only way to sign in. It unlocks 1v1 duels and tournaments. */
 export default function AuthPage() {
   const nav = useNavigate();
+  const walletOff = useSettings((s) => s.walletKnown && !s.walletLive);
+  // A phone wallet returning here mid sign-in carries ?wl=: let that finish even if the switch just changed.
+  const returning = new URLSearchParams(window.location.search).has('wl');
+
+  useEffect(() => {
+    useSettings.getState().load();
+  }, []);
+
+  // Wallet mode is off: there is nothing to connect, so go straight to the game.
+  if (walletOff && !returning) return <Navigate to="/lobby" replace />;
 
   return (
     <>

@@ -20,7 +20,7 @@ export default function GamePage() {
 
   // Opened /play directly (a refresh, say): pick the round back up, or go home.
   useEffect(() => {
-    if (!session) resume().then((s) => !s && nav('/', { replace: true }));
+    if (!session) resume().then((s) => !s && nav('/lobby', { replace: true }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Round over: show the results.

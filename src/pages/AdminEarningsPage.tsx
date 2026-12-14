@@ -60,7 +60,7 @@ export default function AdminEarningsPage() {
     }
   }
 
-  if (!user?.is_admin) return <Navigate to="/" replace />;
+  if (!user?.is_admin) return <Navigate to="/lobby" replace />;
 
   const sym = data?.symbol ?? 'coins';
   const max = Math.max(1, ...(data?.daily.map((d) => d.total) ?? [1]));

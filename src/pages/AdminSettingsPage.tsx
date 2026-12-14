@@ -68,7 +68,7 @@ export default function AdminSettingsPage() {
       .catch(() => setMsg({ ok: false, text: "Couldn't load settings. Refresh to try again." }));
   }, []);
 
-  if (!user?.is_admin) return <Navigate to="/" replace />;
+  if (!user?.is_admin) return <Navigate to="/lobby" replace />;
 
   async function setWallet(live: boolean) {
     setWalletBusy(true);
