@@ -38,7 +38,7 @@ export default function AchievementsPage() {
     <>
       <Backdrop />
       <main className="mx-auto w-full max-w-4xl px-4 pb-16 pt-5 sm:px-6">
-        <button onClick={() => nav('/')} className="btn btn-ghost min-h-10 px-3 text-sm">
+        <button onClick={() => nav('/lobby')} className="btn btn-ghost min-h-10 px-3 text-sm">
           <ArrowLeft size={16} aria-hidden="true" /> Lobby
         </button>
 

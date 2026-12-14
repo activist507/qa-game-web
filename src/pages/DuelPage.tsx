@@ -69,7 +69,7 @@ export default function DuelPage() {
   if (!s.ready) return <Backdrop />;
 
   if (s.duel?.status === 'finished') {
-    return <ResultScreen duel={s.duel} onAgain={() => useDuel.getState().join(s.duel!.category, s.duel!.stake)} onLobby={() => { useDuel.getState().reset(); nav('/'); }} />;
+    return <ResultScreen duel={s.duel} onAgain={() => useDuel.getState().join(s.duel!.category, s.duel!.stake)} onLobby={() => { useDuel.getState().reset(); nav('/lobby'); }} />;
   }
   if (s.duel?.status === 'countdown') return <Versus duel={s.duel} receivedAt={s.receivedAt} myName={user.username} myLevel={user.level} />;
 
@@ -96,7 +96,7 @@ export default function DuelPage() {
 
   if (s.queue) return <Searching stake={s.queue.stake} rating={s.queue.rating} window={s.queue.rating_window} waited={s.queue.waited_seconds} category={s.queue.category} onCancel={() => s.cancel()} />;
 
-  return <Picker rating={user.duel_rating ?? 1000} error={s.error} busy={s.busy} onPick={(slug, stake) => s.join(slug, stake)} onBack={() => nav('/')} />;
+  return <Picker rating={user.duel_rating ?? 1000} error={s.error} busy={s.busy} onPick={(slug, stake) => s.join(slug, stake)} onBack={() => nav('/lobby')} />;
 }
 
 // ---------------------------------------------------------------------------

@@ -84,7 +84,12 @@ export default function App() {
         useAuth.getState().init();
       }
     };
-    const onVisible = () => document.visibilityState === 'visible' && retry();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      retry();
+      // The admin may have flipped the wallet switch while this tab was in the background.
+      if (useAuth.getState().status === 'in') useSettings.getState().load();
+    };
     window.addEventListener('online', retry);
     document.addEventListener('visibilitychange', onVisible);
     return () => {

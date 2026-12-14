@@ -250,7 +250,7 @@ function Review() {
       <Backdrop />
       <div className="mx-auto w-full max-w-4xl px-4 pb-32 pt-5 sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <Link to="/" className="btn btn-ghost min-h-10 px-3 text-sm">
+          <Link to="/lobby" className="btn btn-ghost min-h-10 px-3 text-sm">
             <ArrowLeft size={16} aria-hidden="true" /> Lobby
           </Link>
           <h1 className="text-xl font-bold tracking-tight">Question review</h1>
@@ -406,6 +406,6 @@ function Review() {
 
 export default function AdminPage() {
   const user = useAuth((s) => s.user);
-  if (!user?.is_admin) return <Navigate to="/" replace />;
+  if (!user?.is_admin) return <Navigate to="/lobby" replace />;
   return <Review />;
 }

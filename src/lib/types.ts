@@ -36,6 +36,9 @@ export interface Question {
   body: string;
   difficulty: 1 | 2 | 3;
   options: QuestionOption[];
+  /** For instant feedback: sha256("answer_salt:id:correct option id"). Missing when the server turns it off. */
+  answer_key?: string;
+  answer_salt?: string;
 }
 
 export type EndReason = 'time_up' | 'quit' | 'pool_exhausted' | 'round_cap';

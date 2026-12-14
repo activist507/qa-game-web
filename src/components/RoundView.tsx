@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion';
 import { Check, X } from 'lucide-react';
 import { Backdrop } from './Backdrop';
@@ -6,6 +6,7 @@ import { Burst } from './Burst';
 import { TimerRing } from './TimerRing';
 import { COLORS, DIFFICULTY_LABEL, SUDDEN_DEATH_MS } from '../config';
 import { useCountdown } from '../lib/useCountdown';
+import { correctOptionFor, prepareAnswer } from '../lib/answerKey';
 import type { SessionState } from '../lib/types';
 import type { LastResult } from '../store/game';
 
@@ -85,23 +86,59 @@ export function RoundView({ session, receivedAt, lastResult, busy, pendingOption
   const shake = useAnimationControls();
   const [confirmEnd, setConfirmEnd] = useState(false);
 
-  const answer = onAnswer;
   const active = session.status === 'active';
   const ms = useCountdown(session.time_remaining_ms, receivedAt, active, pendingOptionId !== null);
   const question = session.question;
   const urgent = active && ms > 0 && ms <= SUDDEN_DEATH_MS;
+
+  // Instant feedback: the pick is marked right or wrong on the tap, before the server replies.
+  const [verdict, setVerdict] = useState<{ questionId: number; optionId: number; correctId: number } | null>(null);
+  // Screen flash and shake. Driven by the instant verdict, or by the server's result when there was none.
+  const [flash, setFlash] = useState<{ seq: number; correct: boolean } | null>(null);
+  const flashSeq = useRef(0);
+  // The server result that confirms an instant verdict already shown: no second flash or shake for it.
+  const skipResultSeq = useRef<number | null>(null);
+
+  function feedback(correct: boolean) {
+    flashSeq.current += 1;
+    setFlash({ seq: flashSeq.current, correct });
+    if (!reduce && !correct) shake.start({ x: [0, -9, 9, -6, 6, -2, 0], transition: { duration: 0.4 } });
+  }
+
+  function answer(optionId: number) {
+    if (!question || busy || !active || verdict?.questionId === question.id) return;
+    const correctId = correctOptionFor(question);
+    if (correctId !== null) {
+      setVerdict({ questionId: question.id, optionId, correctId });
+      skipResultSeq.current = (lastResult?.seq ?? 0) + 1;
+      feedback(optionId === correctId);
+    }
+    onAnswer(optionId);
+  }
 
   // Our clock hit zero. Ask the server, which has the real one.
   useEffect(() => {
     if (active && ms <= 0 && receivedAt > 0) onExpire();
   }, [active, ms <= 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A wrong answer shakes the stage.
+  // The server's result: flash (and shake on a miss) unless the instant verdict already did.
   useEffect(() => {
-    if (!reduce && lastResult && !lastResult.correct) {
-      shake.start({ x: [0, -9, 9, -6, 6, -2, 0], transition: { duration: 0.4 } });
+    if (!lastResult) return;
+    if (skipResultSeq.current === lastResult.seq) {
+      skipResultSeq.current = null;
+      return;
     }
+    feedback(lastResult.correct);
   }, [lastResult?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new question: work out its answer key now, so the tap is a plain lookup. Declared after the
+  // effect above on purpose: an answer's result and the next question arrive together.
+  useEffect(() => {
+    void prepareAnswer(question);
+    if (verdict && verdict.questionId !== question?.id) setVerdict(null);
+    // The request failed without a result (a re-sync): forget the pending skip.
+    if (!busy) skipResultSeq.current = null;
+  }, [question?.id, question?.answer_key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keys 1-4 or A-D pick an answer.
   useEffect(() => {
@@ -114,7 +151,7 @@ export function RoundView({ session, receivedAt, lastResult, busy, pendingOption
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [question?.id, answer]);
+  }, [question?.id, question?.answer_key, busy, active, verdict, lastResult?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function endRound() {
     if (!confirmEnd) {
@@ -133,12 +170,12 @@ export function RoundView({ session, receivedAt, lastResult, busy, pendingOption
       <Backdrop />
 
       {/* Screen-edge flash on each answer */}
-      {lastResult && !reduce && (
+      {flash && !reduce && (
         <motion.div
-          key={lastResult.seq}
+          key={flash.seq}
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-40"
-          style={{ boxShadow: `inset 0 0 140px 10px ${lastResult.correct ? COLORS.mint : COLORS.hot}` }}
+          style={{ boxShadow: `inset 0 0 140px 10px ${flash.correct ? COLORS.mint : COLORS.hot}` }}
           initial={{ opacity: 0.55 }}
           animate={{ opacity: 0 }}
           transition={{ duration: 0.55, ease: 'easeOut' }}
@@ -228,14 +265,19 @@ export function RoundView({ session, receivedAt, lastResult, busy, pendingOption
               </div>
 
               <div className="mt-4 grid gap-3" role="group" aria-label="Answers">
-                {question.options.map((o, i) => (
-                  <button key={o.id} className="opt" disabled={busy} data-pending={pendingOptionId === o.id} onClick={() => answer(o.id)}>
+                {question.options.map((o, i) => {
+                  const mine = verdict?.questionId === question.id ? verdict : null;
+                  const mark = !mine ? undefined : o.id === mine.optionId ? (o.id === mine.correctId ? 'correct' : 'wrong') : o.id === mine.correctId ? 'reveal' : undefined;
+                  return (
+                  <button key={o.id} className="opt" disabled={busy || !!mine} data-pending={!mine && pendingOptionId === o.id} data-verdict={mark} aria-label={mark === 'correct' ? `${o.body}, correct` : mark === 'wrong' ? `${o.body}, wrong` : undefined} onClick={() => answer(o.id)}>
                     <span className="key" aria-hidden="true">
                       {LETTERS[i]}
                     </span>
                     <span>{o.body}</span>
+                    {mark === 'correct' || mark === 'reveal' ? <Check size={18} strokeWidth={3} className="ml-auto shrink-0 text-mint" aria-hidden="true" /> : mark === 'wrong' ? <X size={18} strokeWidth={3} className="ml-auto shrink-0 text-hot" aria-hidden="true" /> : null}
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </motion.div>
           )}
