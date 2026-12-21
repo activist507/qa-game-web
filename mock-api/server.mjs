@@ -100,9 +100,18 @@ let nextUser = 1;
 let nextSession = 1;
 
 const now = () => Date.now();
+// MOCK_LATENCY_MS=600 makes every request take that long there and back (half each way), like a far-away server.
+const LATENCY = Number(process.env.MOCK_LATENCY_MS || 0);
+// Send the next question ahead, like the real API's PREFETCH_NEXT. MOCK_PREFETCH=off to compare.
+const PREFETCH = process.env.MOCK_PREFETCH !== 'off';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const json = (res, status, body) => {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(body));
+  const send = () => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  if (LATENCY) setTimeout(send, LATENCY / 2);
+  else send();
 };
 const isAdmin = (u) => u.username === 'admin' || (!!process.env.MOCK_ADMIN_WALLET && u.wallet === process.env.MOCK_ADMIN_WALLET); // in this mock, a player named "admin" is an admin
 const publicUser = (u) => ({ id: u.id, name: u.name, username: u.username, email: u.email ?? null, wallet_address: u.wallet ?? null, is_guest: u.guest === true, xp: u.xp, level: u.level, points: u.points, balance: u.balance ?? 0, is_admin: isAdmin(u), duel_rating: u.duelRating, duels_won: u.won, duels_lost: u.lost, duels_drawn: u.drawn });
@@ -111,18 +120,27 @@ const multiplierFor = (streak) => Math.min(CFG.maxMult, 1 + Math.floor(streak / 
 const remaining = (s) => Math.min(s.bank - (now() - s.issuedAt), s.deadline ? s.deadline - now() : Infinity);
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
+function present(s, qid, order) {
+  const q = questions.find((x) => x.id === qid);
+  const question = { id: q.id, body: q.body, difficulty: q.difficulty, options: order.map((id) => ({ id, body: q.options.find((o) => o.id === id).body })) };
+  // Instant feedback, as the real API does it: sha256("salt:question:correct option").
+  const salt = createHash('sha256').update(`${MOCK_SECRET}:${s.id}:${q.id}`).digest('hex').slice(0, 16);
+  question.answer_salt = salt;
+  question.answer_key = createHash('sha256').update(`${salt}:${q.id}:${q.options.find((o) => o.is_correct).id}`).digest('hex');
+  return question;
+}
+
+const RULES = { max_bank_ms: CFG.maxBank, bonus_ms: CFG.bonus, penalty_ms: CFG.penalty, points: CFG.points, combo_step: CFG.comboStep, max_multiplier: CFG.maxMult, sudden_death_ms: CFG.sudden };
+
 function state(s) {
-  let question = null;
+  let question = null, nextQuestion = null;
   const startsIn = s.duel ? Math.max(0, s.duel.startsAt - now()) : null;
   if (s.status === 'active' && s.qid && !startsIn) {
-    const q = questions.find((x) => x.id === s.qid);
-    question = { id: q.id, body: q.body, difficulty: q.difficulty, options: s.order.map((id) => ({ id, body: q.options.find((o) => o.id === id).body })) };
-    // Instant feedback, as the real API does it: sha256("salt:question:correct option").
-    const salt = createHash('sha256').update(`${MOCK_SECRET}:${s.id}:${q.id}`).digest('hex').slice(0, 16);
-    question.answer_salt = salt;
-    question.answer_key = createHash('sha256').update(`${salt}:${q.id}:${q.options.find((o) => o.is_correct).id}`).digest('hex');
+    question = present(s, s.qid, s.order);
+    if (PREFETCH && s.nextQid) nextQuestion = present(s, s.nextQid, s.nextOrder);
   }
   return {
+    question_elapsed_ms: s.status === 'active' && s.issuedAt ? Math.max(0, now() - s.issuedAt) : 0, next_question: nextQuestion, rules: RULES,
     id: s.id, status: s.status, end_reason: s.endReason, category: s.category, score: s.score, streak: s.streak, best_streak: s.best,
     multiplier: multiplierFor(s.streak), correct_count: s.correct, wrong_count: s.wrong,
     time_remaining_ms: s.status === 'active' ? Math.max(0, s.duel ? duelRem(s, now()) : remaining(s)) : 0, question, xp_awarded: s.xpAwarded, points_awarded: s.pointsAwarded,
@@ -132,29 +150,50 @@ function state(s) {
   };
 }
 
-function issue(s) {
-  if (s.tournament) {
-    const id = s.tournament.qids[s.correct + s.wrong];
-    if (id === undefined) return false;
-    s.qid = id; s.order = shuffle(questions.find((x) => x.id === id).options.map((o) => o.id)); s.issuedAt = now();
-    return true;
-  }
-  const target = s.correct >= CFG.hardFrom ? 3 : s.correct >= CFG.mediumFrom ? 2 : 1;
+const shuffledOptions = (id) => shuffle(questions.find((x) => x.id === id).options.map((o) => o.id));
+
+function pickSolo(s, correctCount, exclude = null) {
+  const target = correctCount >= CFG.hardFrom ? 3 : correctCount >= CFG.mediumFrom ? 2 : 1;
   const order = { 3: [3, 2, 1], 2: [2, 1, 3], 1: [1, 2, 3] }[target];
   for (const d of order) {
-    const pool = questions.filter((q) => q.category === s.category && q.status === 'published' && q.difficulty === d && !s.asked.has(q.id));
-    if (pool.length) {
-      const q = pool[Math.floor(Math.random() * pool.length)];
-      s.qid = q.id; s.order = shuffle(q.options.map((o) => o.id)); s.issuedAt = now();
-      return true;
-    }
+    const pool = questions.filter((q) => q.category === s.category && q.status === 'published' && q.difficulty === d && !s.asked.has(q.id) && q.id !== exclude);
+    if (pool.length) return pool[Math.floor(Math.random() * pool.length)].id;
   }
-  return false;
+  return null;
+}
+
+// Mirrors GameEngine::issueNext: the question sent ahead becomes current, the one after it is
+// picked, and with prefetch on the new question's clock starts at `startAt` (the answer's arrival).
+function issue(s, startAt) {
+  const list = s.tournament ? s.tournament.qids : s.duel ? s.duel.qids : null;
+  const idx = s.correct + s.wrong;
+  let id, order = null;
+  if (list) {
+    id = list[idx];
+    if (id === undefined) return false;
+    if (s.nextQid === id) order = s.nextOrder;
+  } else if (s.nextQid) {
+    id = s.nextQid; order = s.nextOrder;
+  } else {
+    id = pickSolo(s, s.correct);
+    if (id === null) return false;
+  }
+  s.qid = id; s.order = order ?? shuffledOptions(id);
+  const nextId = !PREFETCH ? null : list ? (list[idx + 1] ?? null) : pickSolo(s, s.correct + 1, id);
+  s.nextQid = nextId; s.nextOrder = nextId !== null ? shuffledOptions(nextId) : null;
+  s.issuedAt = PREFETCH && startAt !== undefined ? startAt : now();
+  if (s.duel) s.issuedAt = Math.max(s.issuedAt, s.duel.startsAt);
+  return true;
+}
+
+/** An answer to the question sent ahead got here first: wait for the one before it, like the real API. */
+async function waitForTurn(s, questionId) {
+  for (let waited = 0; s.status === 'active' && s.nextQid === questionId && s.qid !== questionId && waited < 2000; waited += 30) await sleep(30);
 }
 
 function finish(s, reason) {
   if (s.status === 'finished') return;
-  s.status = 'finished'; s.endReason = reason; s.qid = null;
+  s.status = 'finished'; s.endReason = reason; s.qid = null; s.nextQid = null; s.nextOrder = null;
   if (s.duel) { settle(s.duel); return; }
   s.xpAwarded = s.score; s.pointsAwarded = s.tournament ? 0 : Math.floor(s.score / CFG.divisor);
   if (s.tournament) recordAttempt(s);
@@ -312,13 +351,7 @@ let nextDuel = 1;
 const duelRem = (s, at) => Math.min(s.bank - Math.max(0, at - s.issuedAt), s.duel.deadline - at);
 const windowAfter = (waitedMs) => DCFG.base + Math.floor(waitedMs / 1000 / DCFG.stepSec) * DCFG.step;
 
-function issueDuel(s, at = now()) {
-  const id = s.duel.qids[s.correct + s.wrong];
-  if (id === undefined) return false;
-  const q = questions.find((x) => x.id === id);
-  s.qid = id; s.order = shuffle(q.options.map((o) => o.id)); s.issuedAt = Math.max(at, s.duel.startsAt);
-  return true;
-}
+const issueDuel = (s, at = now()) => issue(s, at);
 
 function applyAnswer(s, q, correct, rem) {
   const mult = multiplierFor(s.streak);
@@ -646,6 +679,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const path = url.pathname.replace(/^\/api/, '');
   const body = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : {};
+  if (LATENCY) await sleep(LATENCY / 2);
   const user = tokens.get((req.headers.authorization || '').replace('Bearer ', ''));
   const needAuth = () => { if (!user) { json(res, 401, { message: 'Unauthenticated.' }); return false; } return true; };
   const invalid = (errors) => json(res, 422, { message: 'The given data was invalid.', errors });
@@ -1025,6 +1059,8 @@ const server = http.createServer(async (req, res) => {
         if (d.settled || me.status !== 'active') return json(res, 409, { error: 'round_over', message: 'This duel has already ended.' });
         const at = now();
         if (at < d.startsAt) return json(res, 409, { error: 'not_started', message: 'The duel has not started yet.' });
+        await waitForTurn(me, Number(body.question_id));
+        if (me.nextQid === Number(body.question_id) && me.qid !== Number(body.question_id)) return json(res, 409, { error: 'out_of_order', message: 'The answer before this one has not arrived yet.' });
         if (me.qid !== Number(body.question_id)) return json(res, 409, { error: 'stale_question', message: 'That is not the current question.' });
         if (!me.order.includes(Number(body.option_id))) return json(res, 422, { error: 'invalid_option', message: 'That option does not belong to this question.' });
         let rem = duelRem(me, at);
@@ -1068,11 +1104,14 @@ const server = http.createServer(async (req, res) => {
 
       if (m[2] === 'finish') { finish(s, 'quit'); return json(res, 200, { data: state(s) }); }
 
+      const arrived = now();
+      await waitForTurn(s, Number(body.question_id));
       if (s.status !== 'active') return json(res, 409, { error: 'round_over', message: 'This round has already ended.' });
+      if (s.nextQid === Number(body.question_id) && s.qid !== Number(body.question_id)) return json(res, 409, { error: 'out_of_order', message: 'The answer before this one has not arrived yet.' });
       if (s.qid !== Number(body.question_id)) return json(res, 409, { error: 'stale_question', message: 'That is not the current question.' });
       if (!s.order.includes(Number(body.option_id))) return json(res, 422, { error: 'invalid_option', message: 'That option does not belong to this question.' });
 
-      const elapsed = Math.max(0, now() - s.issuedAt);
+      const elapsed = Math.max(0, arrived - s.issuedAt);
       let rem = s.bank - elapsed;
       if (rem < -CFG.grace) { finish(s, 'time_up'); return json(res, 200, { data: { result: null, session: state(s) } }); }
       rem = Math.max(0, rem);
@@ -1093,7 +1132,7 @@ const server = http.createServer(async (req, res) => {
 
       if (newBank <= 0) finish(s, 'time_up');
       else if (s.correct + s.wrong >= CFG.maxQuestions) finish(s, 'round_cap');
-      else if (!issue(s)) finish(s, 'pool_exhausted');
+      else if (!issue(s, arrived)) finish(s, 'pool_exhausted');
 
       return json(res, 200, { data: { result: { correct, correct_option_id: q.options.find((o) => o.is_correct).id, explanation: q.explanation, points_awarded: points, multiplier: correct ? mult : 1, sudden_death: sd, time_delta_ms: delta }, session: state(s) } });
     }

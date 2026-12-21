@@ -67,7 +67,16 @@ mock-api/                stand-in server for previewing without PHP
 
 The server owns the real clock. Every response says how much time is left; the ring counts down locally between responses so it moves smoothly, and is corrected on the next response. If the local clock reaches zero, the app asks the server whether the round is really over.
 
-The next question appears the instant an answer is submitted, because the server starts its clock then. Feedback plays over the new question rather than delaying it.
+A tap never waits for the network:
+
+- Every response also carries the next question (`next_question`), so it comes up the moment an answer is tapped. The server starts that question's clock when the answer reaches it, so the trip back is not charged.
+- When the answer key is present, the tap is scored on the spot with the round's `rules`: the clock gains or loses time, the "+2.0s" or "−3.0s" shows, and score and combo move. The server still scores every answer; when its reply lands, its numbers replace the guess (they normally match).
+- Answers are sent straight away, even if the previous one has not been confirmed. The server takes them in order.
+- If the next question has not arrived yet (a very quick second tap on a slow connection), the buttons hold and the clock pauses until it does.
+
+The logic is in `src/lib/roundPlay.ts`; both solo play (`store/game.ts`) and duels (`store/duel.ts`) use it.
+
+To feel a slow connection in the mock, start it with `MOCK_LATENCY_MS=800 npm run mock` (PowerShell: `$env:MOCK_LATENCY_MS=800; npm run mock`). `MOCK_PREFETCH=off` turns off sending the next question ahead, for comparison.
 
 ## Configuration
 

@@ -75,21 +75,20 @@ export default function DuelPage() {
 
   if (s.duel && s.duel.me.status === 'finished') return <Waiting duel={s.duel} receivedAt={s.receivedAt} />;
 
-  if (s.duel) {
+  if (s.duel && s.play.view) {
     return (
       <RoundView
-        session={s.duel.me}
-        receivedAt={s.receivedAt}
-        lastResult={s.lastResult}
-        busy={s.busy}
-        pendingOptionId={s.pendingOptionId}
-        burstSeq={s.burstSeq}
+        session={s.play.view}
+        clock={s.play.clock}
+        waiting={s.play.waiting}
+        lastResult={s.play.lastResult}
+        burstSeq={s.play.burstSeq}
         error={s.error}
         onAnswer={s.answer}
-        onExpire={s.poll}
+        onExpire={s.expire}
         onEnd={s.leave}
         endLabel="Leave duel"
-        banner={<OpponentBar opponent={s.duel.opponent} myScore={s.duel.me.score} receivedAt={s.receivedAt} />}
+        banner={<OpponentBar opponent={s.duel.opponent} myScore={s.play.view.score} receivedAt={s.receivedAt} />}
       />
     );
   }

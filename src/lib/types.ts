@@ -56,12 +56,29 @@ export interface SessionState {
   correct_count: number;
   wrong_count: number;
   time_remaining_ms: number;
+  /** How long the current question has been on the server's clock. */
+  question_elapsed_ms?: number;
   question: Question | null;
+  /** The question after this one, sent ahead so it can be shown the moment an answer is tapped. */
+  next_question?: Question | null;
+  /** The scoring rules, so a tap can be scored on the spot. The server's reply confirms it. */
+  rules?: RoundRules;
   xp_awarded: number;
   points_awarded: number;
   tournament_id?: number;
   /** Set on a finished prize-room round, so results can link back to the room. */
   room_id?: number | null;
+}
+
+/** Mirrors config/game.php. Keys of bonus_ms and points are difficulties (1, 2, 3). */
+export interface RoundRules {
+  max_bank_ms: number;
+  bonus_ms: Record<number, number>;
+  penalty_ms: number;
+  points: Record<number, number>;
+  combo_step: number;
+  max_multiplier: number;
+  sudden_death_ms: number;
 }
 
 export interface AnswerResult {
