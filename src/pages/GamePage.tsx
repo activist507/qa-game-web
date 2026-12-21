@@ -8,13 +8,9 @@ export default function GamePage() {
   const nav = useNavigate();
 
   const session = useGame((s) => s.session);
-  const receivedAt = useGame((s) => s.receivedAt);
-  const lastResult = useGame((s) => s.lastResult);
-  const busy = useGame((s) => s.busy);
-  const pendingOptionId = useGame((s) => s.pendingOptionId);
-  const burstSeq = useGame((s) => s.burstSeq);
+  const play = useGame((s) => s.play);
   const error = useGame((s) => s.error);
-  const { resume, answer, quit } = useGame.getState();
+  const { resume, answer, expire, quit } = useGame.getState();
 
   const syncing = useRef(false);
 
@@ -28,27 +24,26 @@ export default function GamePage() {
     if (session?.status === 'finished') nav('/results', { replace: true });
   }, [session?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function expire() {
+  function onExpire() {
     if (syncing.current) return;
     syncing.current = true;
-    resume().finally(() => {
+    expire().finally(() => {
       syncing.current = false;
     });
   }
 
-  if (!session) return <Backdrop />;
+  if (!session || !play.view) return <Backdrop />;
 
   return (
     <RoundView
-      session={session}
-      receivedAt={receivedAt}
-      lastResult={lastResult}
-      busy={busy}
-      pendingOptionId={pendingOptionId}
-      burstSeq={burstSeq}
+      session={play.view}
+      clock={play.clock}
+      waiting={play.waiting}
+      lastResult={play.lastResult}
+      burstSeq={play.burstSeq}
       error={error}
       onAnswer={answer}
-      onExpire={expire}
+      onExpire={onExpire}
       onEnd={quit}
       endLabel="End round"
     />

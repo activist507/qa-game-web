@@ -142,10 +142,18 @@
     border: 1px solid rgb(255 255 255 / 0.1);
     transition: border-color 0.15s, background 0.15s, box-shadow 0.2s, transform 0.1s;
   }
-  .opt:hover:not(:disabled) {
-    border-color: rgb(34 211 238 / 0.7);
-    background: rgb(34 211 238 / 0.07);
-    box-shadow: 0 0 26px -8px rgb(34 211 238 / 0.55);
+  /* Hover only where there is a real pointer: on phones a tap leaves :hover stuck, and the next
+     question now appears under the finger the instant an answer is tapped. */
+  @media (hover: hover) {
+    .opt:hover:not(:disabled) {
+      border-color: rgb(34 211 238 / 0.7);
+      background: rgb(34 211 238 / 0.07);
+      box-shadow: 0 0 26px -8px rgb(34 211 238 / 0.55);
+    }
+    .opt:hover:not(:disabled) .key {
+      color: var(--color-cyan);
+      border-color: rgb(34 211 238 / 0.5);
+    }
   }
   .opt:active:not(:disabled) {
     transform: scale(0.992);
@@ -186,10 +194,6 @@
     color: var(--color-mute);
     background: rgb(255 255 255 / 0.06);
     border: 1px solid rgb(255 255 255 / 0.1);
-  }
-  .opt:hover:not(:disabled) .key {
-    color: var(--color-cyan);
-    border-color: rgb(34 211 238 / 0.5);
   }
 
   .hex {
