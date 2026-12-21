@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion';
 import { Check, X } from 'lucide-react';
 import { Backdrop } from './Backdrop';
@@ -6,9 +6,9 @@ import { Burst } from './Burst';
 import { TimerRing } from './TimerRing';
 import { COLORS, DIFFICULTY_LABEL, SUDDEN_DEATH_MS } from '../config';
 import { useCountdown } from '../lib/useCountdown';
-import { correctOptionFor, prepareAnswer } from '../lib/answerKey';
+import { prepareAnswer } from '../lib/answerKey';
+import type { Clock, LastResult, PendingAnswer } from '../lib/roundPlay';
 import type { SessionState } from '../lib/types';
-import type { LastResult } from '../store/game';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
@@ -64,14 +64,15 @@ function LastAnswer({ result }: { result: LastResult | null }) {
 }
 
 interface Props {
+  /** The round as it should look right now: the server's state with the player's latest taps applied. */
   session: SessionState;
-  receivedAt: number;
+  clock: Clock;
+  /** An answer is on its way and the next question has not arrived: hold the clock and the buttons. */
+  waiting: PendingAnswer | null;
   lastResult: LastResult | null;
-  busy: boolean;
-  pendingOptionId: number | null;
   burstSeq: number;
   error: string | null;
-  onAnswer: (optionId: number) => void;
+  onAnswer: (questionId: number, optionId: number) => void;
   /** Our own clock reached zero: ask the server what really happened. */
   onExpire: () => void;
   onEnd: () => void;
@@ -81,77 +82,49 @@ interface Props {
 }
 
 /** The round itself: time bank, score, combo, question and answers. Used by solo play and duels. */
-export function RoundView({ session, receivedAt, lastResult, busy, pendingOptionId, burstSeq, error, onAnswer, onExpire, onEnd, endLabel, banner }: Props) {
+export function RoundView({ session, clock, waiting, lastResult, burstSeq, error, onAnswer, onExpire, onEnd, endLabel, banner }: Props) {
   const reduce = useReducedMotion();
   const shake = useAnimationControls();
   const [confirmEnd, setConfirmEnd] = useState(false);
 
   const active = session.status === 'active';
-  const ms = useCountdown(session.time_remaining_ms, receivedAt, active, pendingOptionId !== null);
+  const ms = useCountdown(clock.base, clock.anchor, active, waiting !== null);
   const question = session.question;
   const urgent = active && ms > 0 && ms <= SUDDEN_DEATH_MS;
 
-  // Instant feedback: the pick is marked right or wrong on the tap, before the server replies.
-  const [verdict, setVerdict] = useState<{ questionId: number; optionId: number; correctId: number } | null>(null);
-  // Screen flash and shake. Driven by the instant verdict, or by the server's result when there was none.
+  // Screen flash, and a shake on a miss: once per answer, the moment its result is known. Usually
+  // that is the tap itself; the server's later confirmation keeps the same seq and does not repeat it.
   const [flash, setFlash] = useState<{ seq: number; correct: boolean } | null>(null);
-  const flashSeq = useRef(0);
-  // The server result that confirms an instant verdict already shown: no second flash or shake for it.
-  const skipResultSeq = useRef<number | null>(null);
-
-  function feedback(correct: boolean) {
-    flashSeq.current += 1;
-    setFlash({ seq: flashSeq.current, correct });
-    if (!reduce && !correct) shake.start({ x: [0, -9, 9, -6, 6, -2, 0], transition: { duration: 0.4 } });
-  }
-
-  function answer(optionId: number) {
-    if (!question || busy || !active || verdict?.questionId === question.id) return;
-    const correctId = correctOptionFor(question);
-    if (correctId !== null) {
-      setVerdict({ questionId: question.id, optionId, correctId });
-      skipResultSeq.current = (lastResult?.seq ?? 0) + 1;
-      feedback(optionId === correctId);
-    }
-    onAnswer(optionId);
-  }
-
-  // Our clock hit zero. Ask the server, which has the real one.
-  useEffect(() => {
-    if (active && ms <= 0 && receivedAt > 0) onExpire();
-  }, [active, ms <= 0]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The server's result: flash (and shake on a miss) unless the instant verdict already did.
   useEffect(() => {
     if (!lastResult) return;
-    if (skipResultSeq.current === lastResult.seq) {
-      skipResultSeq.current = null;
-      return;
-    }
-    feedback(lastResult.correct);
+    setFlash({ seq: lastResult.seq, correct: lastResult.correct });
+    if (!reduce && !lastResult.correct) shake.start({ x: [0, -9, 9, -6, 6, -2, 0], transition: { duration: 0.4 } });
   }, [lastResult?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A new question: work out its answer key now, so the tap is a plain lookup. Declared after the
-  // effect above on purpose: an answer's result and the next question arrive together.
+  // Work out the answer keys of the question on screen and the one sent ahead, so a tap is a lookup.
   useEffect(() => {
     void prepareAnswer(question);
-    if (verdict && verdict.questionId !== question?.id) setVerdict(null);
-    // The request failed without a result (a re-sync): forget the pending skip.
-    if (!busy) skipResultSeq.current = null;
-  }, [question?.id, question?.answer_key]); // eslint-disable-line react-hooks/exhaustive-deps
+    void prepareAnswer(session.next_question);
+  }, [question?.id, session.next_question?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Our clock hit zero. Ask the server, which has the real one. (Checked again whenever the clock is
+  // reset, for when it was still at zero after an answer the server has now confirmed.)
+  useEffect(() => {
+    if (active && ms <= 0 && clock.anchor > 0) onExpire();
+  }, [active, ms <= 0, clock.anchor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keys 1-4 or A-D pick an answer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || !question) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || !question) return;
       const k = e.key.toLowerCase();
       const index = /^[1-9]$/.test(k) ? Number(k) - 1 : 'abcdef'.indexOf(k);
       const option = index >= 0 ? question.options[index] : undefined;
-      if (option) answer(option.id);
+      if (option) onAnswer(question.id, option.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [question?.id, question?.answer_key, busy, active, verdict, lastResult?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [question?.id, onAnswer]);
 
   function endRound() {
     if (!confirmEnd) {
@@ -266,10 +239,12 @@ export function RoundView({ session, receivedAt, lastResult, busy, pendingOption
 
               <div className="mt-4 grid gap-3" role="group" aria-label="Answers">
                 {question.options.map((o, i) => {
-                  const mine = verdict?.questionId === question.id ? verdict : null;
-                  const mark = !mine ? undefined : o.id === mine.optionId ? (o.id === mine.correctId ? 'correct' : 'wrong') : o.id === mine.correctId ? 'reveal' : undefined;
+                  // Only while an answer waits for the next question: otherwise the next one is already up.
+                  const mine = waiting?.question.id === question.id ? waiting : null;
+                  const known = mine && mine.correctId !== null ? mine : null;
+                  const mark = !known ? undefined : o.id === known.optionId ? (o.id === known.correctId ? 'correct' : 'wrong') : o.id === known.correctId ? 'reveal' : undefined;
                   return (
-                  <button key={o.id} className="opt" disabled={busy || !!mine} data-pending={!mine && pendingOptionId === o.id} data-verdict={mark} aria-label={mark === 'correct' ? `${o.body}, correct` : mark === 'wrong' ? `${o.body}, wrong` : undefined} onClick={() => answer(o.id)}>
+                  <button key={o.id} className="opt" disabled={!active || !!mine} data-pending={!!mine && !known && mine.optionId === o.id} data-verdict={mark} aria-label={mark === 'correct' ? `${o.body}, correct` : mark === 'wrong' ? `${o.body}, wrong` : undefined} onClick={() => onAnswer(question.id, o.id)}>
                     <span className="key" aria-hidden="true">
                       {LETTERS[i]}
                     </span>
