@@ -1,29 +1,35 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Backdrop } from './components/Backdrop';
-import AboutPage from './pages/AboutPage';
-import AdminMessagesPage from './pages/AdminMessagesPage';
-import AdminPage from './pages/AdminPage';
-import ContactPage from './pages/ContactPage';
+import { Loading } from './components/Loading';
+import { PageMeta } from './components/PageMeta';
 import HomePage from './pages/HomePage';
-import DuelPage from './pages/DuelPage';
-import AdminSettingsPage from './pages/AdminSettingsPage';
+import { getToken } from './lib/api';
 import { captureRef } from './lib/referral';
-import AdminStakesPage from './pages/AdminStakesPage';
-import AdminEarningsPage from './pages/AdminEarningsPage';
-import ReferralsPage from './pages/ReferralsPage';
-import RoomsPage from './pages/RoomsPage';
-import TournamentPage from './pages/TournamentPage';
-import TournamentsPage from './pages/TournamentsPage';
-import AuthPage from './pages/AuthPage';
 import GamePage from './pages/GamePage';
-import AchievementsPage from './pages/AchievementsPage';
-import LeaderboardPage from './pages/LeaderboardPage';
 import LobbyPage from './pages/LobbyPage';
-import PlayerPage from './pages/PlayerPage';
 import ResultsPage from './pages/ResultsPage';
 import { useAuth } from './store/auth';
 import { useSettings } from './store/settings';
+
+// Pages beyond the solo game load when opened, so visitors start sooner. The round itself must stay in the
+// first download: its clock is already running when the page opens.
+const AboutPage = lazy(() => import('./pages/AboutPage'));
+const AdminMessagesPage = lazy(() => import('./pages/AdminMessagesPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const ContactPage = lazy(() => import('./pages/ContactPage'));
+const DuelPage = lazy(() => import('./pages/DuelPage'));
+const AdminSettingsPage = lazy(() => import('./pages/AdminSettingsPage'));
+const AdminStakesPage = lazy(() => import('./pages/AdminStakesPage'));
+const AdminEarningsPage = lazy(() => import('./pages/AdminEarningsPage'));
+const ReferralsPage = lazy(() => import('./pages/ReferralsPage'));
+const RoomsPage = lazy(() => import('./pages/RoomsPage'));
+const TournamentPage = lazy(() => import('./pages/TournamentPage'));
+const TournamentsPage = lazy(() => import('./pages/TournamentsPage'));
+const AuthPage = lazy(() => import('./pages/AuthPage'));
+const AchievementsPage = lazy(() => import('./pages/AchievementsPage'));
+const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'));
+const PlayerPage = lazy(() => import('./pages/PlayerPage'));
 
 /** Shown when the server is unreachable. The saved sign-in is kept and retried, never thrown away. */
 captureRef();
@@ -52,7 +58,7 @@ function Offline() {
 
 function RequireAuth() {
   const status = useAuth((s) => s.status);
-  if (status === 'loading') return <Backdrop />;
+  if (status === 'loading') return <Loading />;
   if (status === 'offline') return <Offline />;
   // Everyone is at least a guest, so "out" only means the API could not be reached.
   if (status === 'out') return <Navigate to="/home" replace />;
@@ -63,7 +69,8 @@ function RequireAuth() {
 function Root() {
   const status = useAuth((s) => s.status);
   const wallet = useAuth((s) => !!s.user && !s.user.is_guest);
-  if (status === 'loading') return <Backdrop />;
+  // New visitors have nothing to restore, so show them the home page now instead of waiting for the server.
+  if (status === 'loading') return getToken() ? <Loading /> : <HomePage />;
   if (status === 'offline') return <Offline />;
   return wallet ? <LobbyPage /> : <HomePage />;
 }
@@ -100,6 +107,8 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <PageMeta />
+      <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/" element={<Root />} />
         <Route path="/home" element={<HomePage />} />
@@ -126,6 +135,7 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

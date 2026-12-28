@@ -16,6 +16,8 @@ interface AuthStore {
   connectWithProof: (proof: WalletProof) => Promise<void>;
   disconnect: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Changes the name other players see. Throws an ApiError the form can show. */
+  rename: (username: string) => Promise<void>;
   clear: () => void;
 }
 
@@ -102,6 +104,11 @@ export const useAuth = create<AuthStore>((set, get) => ({
     } catch {
       /* a 401 is handled globally */
     }
+  },
+
+  rename: async (username) => {
+    const { data } = await api.rename(username);
+    set({ user: data });
   },
 
   clear: () => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, Bitcoin, Globe, Goal, Swords } from 'lucide-react';
+import { ArrowLeft, Bitcoin, Globe, Goal, Landmark, Swords } from 'lucide-react';
 import { AnimatedNumber } from '../components/AnimatedNumber';
 import { Backdrop } from '../components/Backdrop';
 import { RankBadge } from '../components/RankBadge';
@@ -16,7 +16,7 @@ import { useCategories } from '../store/categories';
 import { useDuel } from '../store/duel';
 import { useSettings } from '../store/settings';
 
-const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal } as const;
+const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal, landmark: Landmark } as const;
 const POLL_MS = 1200;
 const POLL_MS_PLAYING = 2500;
 const POLL_MS_WITH_SOCKET = 5000;
@@ -173,9 +173,9 @@ function Picker({ rating, error, busy, onPick, onBack }: { rating: number; error
           </p>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {categories === null
-            ? [0, 1, 2].map((i) => <div key={i} className="glass h-36 animate-pulse" />)
+            ? [0, 1, 2, 3].map((i) => <div key={i} className="glass h-36 animate-pulse" />)
             : categories.map((c) => {
                 const style = CATEGORY_STYLE[c.slug] ?? { color: '#8b5cf6', icon: 'globe' as const };
                 const Icon = ICONS[style.icon];

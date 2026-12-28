@@ -20,6 +20,7 @@ const categories = [
   { id: 1, slug: 'crypto', name: 'Crypto', description: 'Blockchain, coins and how it all works.', icon: 'bitcoin' },
   { id: 2, slug: 'football', name: 'Football', description: 'Clubs, players, tournaments and records.', icon: 'football' },
   { id: 3, slug: 'general-knowledge', name: 'General Knowledge', description: 'Geography, science, history and everyday facts.', icon: 'globe' },
+  { id: 4, slug: 'history', name: 'History', description: 'Empires, leaders, wars and turning points.', icon: 'landmark' },
 ];
 
 // Real starter questions, plus generated filler so a round can run long enough to see the difficulty ramp.
@@ -708,7 +709,7 @@ const server = http.createServer(async (req, res) => {
     if (!nacl.sign.detached.verify(new TextEncoder().encode(n.message), new Uint8Array(sig), b58decode(body.address))) return invalid({ signature: ['The signature did not match this wallet.'] });
     let u = [...users.values()].find((x) => x.wallet === body.address);
     let fresh = false;
-    if (!u && user && user.guest) { fresh = true; u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); u.username = body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7); }
+    if (!u && user && user.guest) { fresh = true; u = user; u.wallet = body.address; u.guest = false; u.name = body.address.slice(0, 4) + '…' + body.address.slice(-4); if (/^guest_/.test(u.username)) u.username = body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7); }
     if (!u) {
       u = { id: nextUser++, name: body.address.slice(0, 4) + '…' + body.address.slice(-4), username: body.address.slice(0, 4).toLowerCase() + '_' + Math.random().toString(36).slice(2, 7), email: null, wallet: body.address, guest: false, xp: 0, level: 1, points: 0, balance: 0, ledger: [], duelRating: 1000, won: 0, lost: 0, drawn: 0 };
       users.set(body.address, u); fresh = true;
@@ -724,6 +725,17 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && path === '/me') {
     if (!needAuth()) return;
+    return json(res, 200, { data: publicUser(user) });
+  }
+  if (req.method === 'PATCH' && path === '/me') {
+    if (!needAuth()) return;
+    const name = String(body.username ?? '').trim().toLowerCase();
+    if (name === user.username) return json(res, 200, { data: publicUser(user) });
+    const bad = !name ? 'Enter a name.' : !/^[a-z0-9_-]+$/.test(name) ? 'Use only letters, numbers, - and _.' : name.length < 3 ? 'Use at least 3 characters.' : name.length > 20 ? 'Use 20 characters or fewer.'
+      : /^guest([_-]|$)/.test(name) ? 'That name is reserved. Try another.' // the real API also reserves staff names; "admin" is how you open the review screen here
+      : [...users.values(), ...LB_FAKES].some((x) => x !== user && x.username === name) ? 'That name is taken. Try another.' : null;
+    if (bad) return invalid({ username: [bad] });
+    user.username = name;
     return json(res, 200, { data: publicUser(user) });
   }
   if (req.method === 'GET' && path === '/categories') {

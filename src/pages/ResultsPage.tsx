@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
+import { Check, Share2 } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { AnimatedNumber } from '../components/AnimatedNumber';
 import { RankBadge } from '../components/RankBadge';
-import { COLORS, END_REASON_TEXT, levelProgress, rankFor } from '../config';
-import { ApiError } from '../lib/api';
+import { APP_NAME, COLORS, END_REASON_TEXT, levelProgress, rankFor } from '../config';
+import { ApiError, api } from '../lib/api';
+import { inviteLink } from '../lib/referral';
+import { shareOrCopy } from '../lib/share';
 import { useAuth } from '../store/auth';
 import { useGame } from '../store/game';
 import { BadgeIcon } from '../components/BadgeIcon';
 import type { Achievement } from '../lib/types';
 import { useAchievements } from '../store/achievements';
+import { useCategories } from '../store/categories';
 import { useQuests } from '../store/quests';
+import { useSettings } from '../store/settings';
 
 export default function ResultsPage() {
   const nav = useNavigate();
@@ -20,6 +25,8 @@ export default function ResultsPage() {
   const refresh = useAuth((s) => s.refresh);
   const quests = useQuests((s) => s.overview);
   const [unlocked, setUnlocked] = useState<Achievement[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [shareUrl, setShareUrl] = useState(() => `${window.location.origin}/`);
   // Set when we are leaving on purpose, so clearing the round does not trigger the "no round" redirect.
   const leaving = useRef(false);
 
@@ -27,6 +34,14 @@ export default function ResultsPage() {
   useEffect(() => {
     refresh();
     useQuests.getState().load(); // this round may have finished a quest or extended the streak
+    // A wallet player's shared score carries their invite link. Fetched now because phones only
+    // open the share sheet straight after a tap, with no waiting in between.
+    if (useAuth.getState().hasWallet() && useSettings.getState().walletLive) {
+      api
+        .referrals()
+        .then(({ data }) => data.enabled && setShareUrl(inviteLink(data.code)))
+        .catch(() => {}); // the plain address still works
+    }
     // Badges this round unlocked: show them here once, then mark them as seen.
     useAchievements.getState().load().then((o) => {
       const fresh = o?.items.filter((i) => i.is_new) ?? [];
@@ -47,6 +62,16 @@ export default function ResultsPage() {
 
   const tournamentId = session.tournament_id;
   const roomId = session.room_id ?? null;
+
+  async function share() {
+    const slug = session!.category;
+    const name = useCategories.getState().categories?.find((c) => c.slug === slug)?.name ?? slug.replace(/-/g, ' ');
+    const text = `I scored ${session!.score.toLocaleString()} in ${name} on ${APP_NAME}. Can you beat me?`;
+    if ((await shareOrCopy(APP_NAME, text, shareUrl)) === 'copied') {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
 
   async function playAgain() {
     const category = session!.category;
@@ -168,6 +193,12 @@ export default function ResultsPage() {
           >
             Back to lobby
           </button>
+          {session.score > 0 && (
+            <button onClick={share} className="btn btn-ghost sm:col-span-2">
+              {copied ? <Check size={16} aria-hidden="true" /> : <Share2 size={16} aria-hidden="true" />}
+              <span aria-live="polite">{copied ? 'Copied. Paste it anywhere' : 'Challenge a friend'}</span>
+            </button>
+          )}
         </div>
       </main>
     </>

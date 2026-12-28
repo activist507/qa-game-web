@@ -159,9 +159,9 @@ export default function RoomsPage() {
 
             <h2 className="mt-6 text-lg font-semibold">Pick a category</h2>
             <p className="mt-1 text-sm text-mute">You share a room with players who picked the same stake and category.</p>
-            <div className="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3" role="radiogroup" aria-label="Category">
+            <div className="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Category">
               {categories === null
-                ? [0, 1, 2].map((i) => <div key={i} className="glass h-14 animate-pulse" />)
+                ? [0, 1, 2, 3].map((i) => <div key={i} className="glass h-14 animate-pulse" />)
                 : categories.map((c) => {
                     const color = (CATEGORY_STYLE[c.slug] ?? { color: '#8b5cf6' }).color;
                     const short = c.questions_count < 10;

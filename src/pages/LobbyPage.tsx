@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Award, Bitcoin, ShieldCheck, Globe, Gift, Goal, Lock, LogOut, Medal, Play, Swords, Trophy, Users, Wallet } from 'lucide-react';
+import { Award, Bitcoin, ShieldCheck, Globe, Gift, Goal, Landmark, Lock, LogOut, Medal, Play, Swords, Trophy, Users, Wallet } from 'lucide-react';
 import { Backdrop } from '../components/Backdrop';
 import { ConnectWallet } from '../components/ConnectWallet';
+import { NameEditor } from '../components/NameEditor';
 import { RankBadge } from '../components/RankBadge';
 import { Wordmark } from '../components/Wordmark';
 import { CATEGORY_STYLE, COIN, levelProgress, rankFor } from '../config';
@@ -18,7 +19,7 @@ import { useGame } from '../store/game';
 import { useAchievements } from '../store/achievements';
 import { useQuests } from '../store/quests';
 
-const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal } as const;
+const ICONS = { globe: Globe, bitcoin: Bitcoin, goal: Goal, landmark: Landmark } as const;
 
 export default function LobbyPage() {
   const nav = useNavigate();
@@ -120,11 +121,7 @@ export default function LobbyPage() {
           <div className="flex items-center gap-4">
             <RankBadge level={user.level} size={64} />
             <div className="min-w-0">
-              <p className="truncate text-xl font-semibold">
-                <Link to={`/players/${user.username}`} className="hover:underline">
-                  {user.username}
-                </Link>
-              </p>
+              <NameEditor />
               <p className="text-sm text-mute">
                 {rank.name}, level {user.level}
               </p>
@@ -239,9 +236,9 @@ export default function LobbyPage() {
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {categories === null
-            ? [0, 1, 2].map((i) => <div key={i} className="glass h-44 animate-pulse" />)
+            ? [0, 1, 2, 3].map((i) => <div key={i} className="glass h-44 animate-pulse" />)
             : categories.map((c) => {
                 const style = CATEGORY_STYLE[c.slug] ?? { color: '#8b5cf6', icon: 'globe' as const };
                 const Icon = ICONS[style.icon];

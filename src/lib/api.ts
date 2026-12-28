@@ -113,6 +113,7 @@ export const api = {
   adminSetReferral: (percent: number) => request<{ data: AdminSettings }>('PUT', '/admin/settings/referral', { percent }),
   logout: () => request<{ message: string }>('POST', '/auth/logout'),
   me: () => request<{ data: User }>('GET', '/me'),
+  rename: (username: string) => request<{ data: User }>('PATCH', '/me', { username }),
   categories: () => request<{ data: Category[] }>('GET', '/categories'),
   startSession: (category: string) => request<{ data: SessionState }>('POST', '/sessions/start', { category }),
   activeSession: () => request<{ data: SessionState | null }>('GET', '/sessions/active'),

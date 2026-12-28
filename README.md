@@ -83,6 +83,7 @@ To feel a slow connection in the mock, start it with `MOCK_LATENCY_MS=800 npm ru
 | Variable | Used for | Default |
 |---|---|---|
 | `VITE_API_BASE` | Full API address in production, for example `https://api.example.com/api` | `/api` (same site) |
+| `VITE_SITE_URL` | The site's own address, for link previews and the sitemap. Vercel's production domain is used if unset | from Vercel |
 | `VITE_API_TARGET` | Where the dev server forwards `/api` | `http://localhost:8000` |
 
 | `VITE_REVERB_APP_KEY`, `_HOST`, `_PORT`, `_SCHEME` | Optional live duel updates over Reverb | unset (polling only) |

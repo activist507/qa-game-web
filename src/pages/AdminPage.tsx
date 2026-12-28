@@ -13,7 +13,7 @@ const TABS: Array<{ key: AdminStatus; label: string; color: string }> = [
   { key: 'retired', label: 'Rejected', color: COLORS.hot },
 ];
 
-const CATEGORY_NAMES: Record<string, string> = { 'general-knowledge': 'General Knowledge', crypto: 'Crypto', football: 'Football' };
+const CATEGORY_NAMES: Record<string, string> = { 'general-knowledge': 'General Knowledge', crypto: 'Crypto', football: 'Football', history: 'History' };
 
 function useDebounced<T>(value: T, ms = 350): T {
   const [v, setV] = useState(value);
@@ -216,7 +216,7 @@ function Review() {
   useEffect(loadStats, [loadStats, reloadKey]);
 
   const total = (cat: string, st: AdminStatus) => stats.filter((s) => s.category === cat && s.status === st).reduce((n, s) => n + Number(s.total), 0);
-  // The three launch categories always show; any new category appears once it has questions.
+  // These categories always show; any new category appears once it has questions.
   const categories = Array.from(new Set([...Object.keys(CATEGORY_NAMES), ...stats.map((s) => s.category)]));
 
   async function move(ids: number[], to: AdminStatus) {
@@ -269,7 +269,7 @@ function Review() {
         </header>
 
         {/* Counts per category */}
-        <section className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Question counts">
+        <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Question counts">
           {categories.map((c) => (
             <button key={c} onClick={() => setCategory(category === c ? '' : c)} aria-pressed={category === c} className="glass p-4 text-left transition-colors" style={category === c ? { borderColor: `${COLORS.cyan}99` } : undefined}>
               <p className="font-semibold">{CATEGORY_NAMES[c] ?? c}</p>

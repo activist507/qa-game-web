@@ -51,10 +51,11 @@ const RANKS: Array<Rank & { minLevel: number }> = [
 
 export const rankFor = (level: number): Rank => RANKS.find((r) => level >= r.minLevel) ?? RANKS[RANKS.length - 1];
 
-export const CATEGORY_STYLE: Record<string, { color: string; icon: 'globe' | 'bitcoin' | 'goal' }> = {
+export const CATEGORY_STYLE: Record<string, { color: string; icon: 'globe' | 'bitcoin' | 'goal' | 'landmark' }> = {
   'general-knowledge': { color: COLORS.violet, icon: 'globe' },
   crypto: { color: COLORS.cyan, icon: 'bitcoin' },
   football: { color: COLORS.mint, icon: 'goal' },
+  history: { color: COLORS.amber, icon: 'landmark' },
 };
 
 export const END_REASON_TEXT: Record<string, string> = {

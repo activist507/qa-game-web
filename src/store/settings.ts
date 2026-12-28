@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { api } from '../lib/api';
+import { api, getToken } from '../lib/api';
 import type { CompetitionMode } from '../lib/types';
 
 const WALLET_KEY = 'qa_wallet_live';
@@ -46,6 +46,8 @@ export const useSettings = create<SettingsStore>((set) => ({
   prizeShares: [50, 30, 20],
   referralPercent: 20,
   load: async () => {
+    // The settings need a session. Asking without one is a 401, which would restart the guest sign-in in progress.
+    if (!getToken()) return;
     try {
       const { data } = await api.appSettings();
       const walletLive = data.wallet_live ?? true;
